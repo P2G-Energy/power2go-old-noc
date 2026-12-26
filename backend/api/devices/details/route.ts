@@ -74,7 +74,10 @@ export async function GET(request: NextRequest) {
         byTime.set(row.time, { ...row, ...Object.fromEntries(measured) });
       }
     }
-    return NextResponse.json({ success: true, latest: latest.rows[0] ?? null, history: [...byTime.values()] });
+    return NextResponse.json(
+      { success: true, latest: latest.rows[0] ?? null, history: [...byTime.values()] },
+      { headers: { "Cache-Control": "private, max-age=30, stale-while-revalidate=120" } }
+    );
   } catch (error) {
     console.error("Could not load device details:", error);
     return NextResponse.json({ success: false, error: "Could not load device readings." }, { status: 500 });

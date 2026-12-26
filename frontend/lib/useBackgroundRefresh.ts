@@ -2,8 +2,9 @@
 
 import { useEffect } from "react";
 
-export function useBackgroundRefresh(refresh: () => Promise<void>, intervalMs: number) {
+export function useBackgroundRefresh(refresh: () => Promise<void>, intervalMs: number, enabled = true) {
   useEffect(() => {
+    if (!enabled) return;
     let running = false;
     const tick = async () => {
       if (running || document.hidden) return;
@@ -20,5 +21,5 @@ export function useBackgroundRefresh(refresh: () => Promise<void>, intervalMs: n
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", tick);
     };
-  }, [refresh, intervalMs]);
+  }, [refresh, intervalMs, enabled]);
 }

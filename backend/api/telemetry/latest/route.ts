@@ -16,7 +16,7 @@ export async function GET(request: NextRequest) {
           message: "No telemetry records found in Supabase for this plant.",
           telemetry: null,
         },
-        { headers: { "Cache-Control": "no-store, max-age=0" } }
+        { headers: { "Cache-Control": "public, s-maxage=5, stale-while-revalidate=10" } }
       );
     }
 
@@ -103,7 +103,7 @@ export async function GET(request: NextRequest) {
         hasData: true,
         telemetry,
       },
-      { headers: { "Cache-Control": "no-store, max-age=0" } }
+      { headers: { "Cache-Control": "public, s-maxage=5, stale-while-revalidate=10" } }
     );
   } catch (error: any) {
     return NextResponse.json(

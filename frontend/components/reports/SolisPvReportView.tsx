@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import * as echarts from "echarts";
 import { ChevronLeft, ChevronRight, Download, FileText, RefreshCw, Sun } from "lucide-react";
 import { exportToExcel } from "@/lib/excelExport";
+import { fetchDashboardData } from "@/lib/fetchDashboardData";
 
 const periods = ["Day", "Month", "Year", "Custom"] as const;
 type Period = (typeof periods)[number];
@@ -284,7 +285,6 @@ export default function SolisPvReportView() {
 
   useEffect(() => {
     if (!valid) return;
-    const controller = new AbortController();
     const params = new URLSearchParams({type: "pv", period: period.toLowerCase()});
     if (custom) {
       params.set("dateFrom", from);
@@ -292,16 +292,15 @@ export default function SolisPvReportView() {
     } else {
       params.set("date", periodDate);
     }
-    fetch("/api/reports?" + params, {signal: controller.signal, cache: "no-store"})
+    fetchDashboardData("/api/reports?" + params, 60_000)
       .then(async response => {
         const data = await response.json();
         if (!response.ok || !data.success || !Array.isArray(data.rows)) throw new Error("PV report unavailable");
-        if (!controller.signal.aborted) setResult({key, rows: data.rows, failed: false});
+        setResult({key, rows: data.rows, failed: false});
       })
       .catch(() => {
-        if (!controller.signal.aborted) setResult({key, rows: [], failed: true});
+        setResult({key, rows: [], failed: true});
       });
-    return () => controller.abort();
   }, [key, period, periodDate, custom, from, to, valid]);
 
   return (

@@ -363,12 +363,12 @@ export default function SolisMobilePlantDetail({
   const refreshCurve = useCallback(async () => {
     if (viewingOverview && granularity === "Day" && currentDate === getPktDateStr()) await refreshLiveDayCurve(loadCurve);
   }, [viewingOverview, granularity, currentDate, loadCurve, refreshLiveDayCurve]);
-  useBackgroundRefresh(refreshTelemetry, 15_000);
-  useBackgroundRefresh(refreshCurve, 60_000);
+  useBackgroundRefresh(refreshTelemetry, 15_000, viewingOverview);
+  useBackgroundRefresh(refreshCurve, 60_000, viewingOverview);
   const refreshPlantDetails = useCallback(async () => {
     if (needsPlantDetails) await loadPlantDetails(true);
   }, [needsPlantDetails, loadPlantDetails]);
-  useBackgroundRefresh(refreshPlantDetails, 180_000);
+  useBackgroundRefresh(refreshPlantDetails, 180_000, needsPlantDetails);
 
   // Date formatted for display: "19/11/2026"
   const [y, m, d] = currentDate.split("-");

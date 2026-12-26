@@ -62,7 +62,10 @@ export async function GET(request: NextRequest) {
         ? new Date(row.alarm_begin_time).toLocaleString("en-GB", { timeZone: "Asia/Karachi" }) : ""),
       category: row.category,
     }));
-    return NextResponse.json({ success: true, records, total: result.total, page: result.page, counts: result.counts });
+    return NextResponse.json(
+      { success: true, records, total: result.total, page: result.page, counts: result.counts },
+      { headers: { "Cache-Control": "private, max-age=5, stale-while-revalidate=15" } }
+    );
   } catch (error) {
     console.error("GET /api/alarms/all failed", error);
     return NextResponse.json({ success: false, error: "Alarm data could not be loaded." }, { status: 500 });

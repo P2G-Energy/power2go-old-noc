@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import { fetchDashboardData } from "@/lib/fetchDashboardData";
 import { Settings, Download, Calendar, ShieldCheck, CheckCircle2, AlertCircle, FileText, Loader2, Building2, ThermometerSun, Activity, FileSpreadsheet, BatteryCharging, BellRing, Save, Mail, Smartphone } from "lucide-react";
 import { exportToExcel } from "@/lib/excelExport";
 import { exportPlantReportToPdf } from "@/lib/pdfReportExport";
@@ -72,7 +73,7 @@ export default function SolisSettingsPage() {
   const currentAlarmConfig = alarmConfigs[selectedPlantId] || { enabled: false, generationThresholdKwh: "", chargeThresholdKwh: "", dischargeThresholdKwh: "", emailEnabled: true, inAppEnabled: true, alarmTypes: [] };
 
   useEffect(() => {
-    fetch("/api/noc/settings")
+    fetchDashboardData("/api/noc/settings", 60_000)
       .then((response) => response.json())
       .then((data) => {
         if (!data.success) throw new Error(data.error || "Unable to load alarm settings");

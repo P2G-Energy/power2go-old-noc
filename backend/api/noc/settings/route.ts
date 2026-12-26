@@ -26,7 +26,10 @@ export async function GET() {
   try {
     await ensureTable();
     const { rows } = await pool.query(`SELECT station_id, enabled, generation_threshold_kwh, charge_threshold_kwh, discharge_threshold_kwh, email_enabled, in_app_enabled, alarm_types, updated_at FROM noc_alarm_settings`);
-    return NextResponse.json({ success: true, settings: rows });
+    return NextResponse.json(
+      { success: true, settings: rows },
+      { headers: { "Cache-Control": "private, max-age=60, stale-while-revalidate=300" } }
+    );
   } catch (error) {
     console.error("GET /api/noc/settings failed", error);
     return NextResponse.json({ success: false, error: "Alarm settings could not be loaded." }, { status: 500 });

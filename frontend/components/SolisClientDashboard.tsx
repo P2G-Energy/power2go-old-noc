@@ -858,12 +858,12 @@ export default function SolisClientDashboard({
   const refreshDay = useCallback(async () => {
     if (viewingOverview && activeTab === "Day" && currentDate === getPktDateStr()) await refreshLiveDayCurve(loadDayCurve);
   }, [viewingOverview, activeTab, currentDate, loadDayCurve, refreshLiveDayCurve]);
-  useBackgroundRefresh(refreshTelemetry, 15_000);
-  useBackgroundRefresh(refreshDay, 60_000);
+  useBackgroundRefresh(refreshTelemetry, 15_000, viewingOverview);
+  useBackgroundRefresh(refreshDay, 60_000, viewingOverview);
   const refreshPlantDetails = useCallback(async () => {
     if (needsPlantDetails) await loadPlantDetails(true);
   }, [needsPlantDetails, loadPlantDetails]);
-  useBackgroundRefresh(refreshPlantDetails, 180_000);
+  useBackgroundRefresh(refreshPlantDetails, 180_000, needsPlantDetails);
 
   // Manual refresh handler
   const handleManualRefresh = async () => {

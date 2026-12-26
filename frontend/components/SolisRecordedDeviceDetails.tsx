@@ -44,7 +44,7 @@ export default function SolisRecordedDeviceDetails({
   useEffect(() => {
     const abort = new AbortController();
     const params = new URLSearchParams({ stationId, sn: serial, kind, date });
-    fetch(`/api/devices/details?${params}`, { signal: abort.signal, cache: "no-store" })
+    fetch(`/api/devices/details?${params}`, { signal: abort.signal, cache: "default" })
       .then(async response => {
         const payload = await response.json();
         if (!response.ok || !payload.success) throw new Error("Device telemetry unavailable");

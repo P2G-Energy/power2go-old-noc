@@ -38,6 +38,14 @@ export async function GET(request: NextRequest) {
       toDate = `${date.slice(0, 4)}-12-31`;
     }
 
+    // Keep ad-hoc historical requests bounded so a single report cannot scan
+    // an unbounded telemetry range. Year reports remain supported; custom PV
+    // reports are validated separately below.
+    const requestedDays = Math.floor((Date.parse(`${toDate}T00:00:00Z`) - Date.parse(`${fromDate}T00:00:00Z`)) / 86_400_000) + 1;
+    if (requestedDays > 366 && period !== "lifetime") {
+      return NextResponse.json({ success: false, error: "Report date range cannot exceed one year." }, { status: 400 });
+    }
+
     if (type === "pv") {
       if (!["day", "month", "year", "lifetime", "custom"].includes(period)) {
         return NextResponse.json({ success: false, error: "Invalid PV report period." }, { status: 400 });
@@ -52,6 +60,10 @@ export async function GET(request: NextRequest) {
         }
         fromDate = start;
         toDate = end;
+      }
+      const customDays = Math.floor((Date.parse(`${toDate}T00:00:00Z`) - Date.parse(`${fromDate}T00:00:00Z`)) / 86_400_000) + 1;
+      if (customDays > 366) {
+        return NextResponse.json({ success: false, error: "Report date range cannot exceed one year." }, { status: 400 });
       }
       const { rows } = await pool.query(`
         SELECT d.station_id AS id, COALESCE(l.station_name, d.station_id) AS name,
@@ -77,7 +89,10 @@ export async function GET(request: NextRequest) {
         GROUP BY d.station_id, l.station_name, l.installed_capacity_kw
         ORDER BY SUM(COALESCE(d.solar_pv_kwh, 0)) DESC, d.station_id
       `, [period === "lifetime" ? null : fromDate, period === "lifetime" ? "infinity" : toDate]);
-      return NextResponse.json({ success: true, rows });
+      return NextResponse.json(
+        { success: true, rows },
+        { headers: { "Cache-Control": "public, s-maxage=60, stale-while-revalidate=300" } }
+      );
     }
 
     // ==========================================

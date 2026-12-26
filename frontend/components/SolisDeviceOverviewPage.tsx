@@ -584,7 +584,7 @@ export default function SolisDeviceOverviewPage({
 
   useEffect(() => {
     const controller = new AbortController();
-    fetch("/api/devices/fleet", { cache: "no-store", signal: controller.signal })
+    fetch("/api/devices/fleet", { cache: "default", signal: controller.signal })
       .then((response) => response.json())
       .then((data) => {
         if (!data.success) return;
@@ -602,7 +602,7 @@ export default function SolisDeviceOverviewPage({
     const params = new URLSearchParams();
     for (const device of [...inverterCatalog, ...batteryCatalog]) params.append("sn", device.sn);
     try {
-      const response = await fetch(`/api/devices/telemetry?${params}`, {cache: "no-store", signal});
+      const response = await fetch(`/api/devices/telemetry?${params}`, {cache: "default", signal});
       if (!response.ok) return;
       const data = await response.json();
       if (!signal?.aborted && data.success) setDeviceTelemetry(data);

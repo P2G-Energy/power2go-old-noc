@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import Image from "next/image";
 import { Settings } from "lucide-react";
 import { SolisOverviewSummary } from "@backend/contracts/types";
 
@@ -46,9 +47,11 @@ export default function SolisKPICards({ summary, loading = false }: SolisKPICard
 
         {/* Right Genuine Solis 3D Image with path fallback */}
         <div className="shrink-0 pl-2">
-          <img
+          <Image
             src="/station_list1-DwRSyVIC.png"
             alt="Solar PV Array"
+            width={96}
+            height={96}
             className="w-24 h-24 object-contain select-none pointer-events-none drop-shadow-xs"
             onError={(e) => {
               if (!e.currentTarget.src.endsWith("/station_list1-DwRSyVIC.png")) {
@@ -95,9 +98,11 @@ export default function SolisKPICards({ summary, loading = false }: SolisKPICard
 
         {/* Right Genuine Solis 3D Image with path fallback */}
         <div className="shrink-0 pl-2">
-          <img
+          <Image
             src="/station_list5-kp_NUlc_.png"
             alt="Daily Battery Energy"
+            width={96}
+            height={96}
             className="w-24 h-24 object-contain select-none pointer-events-none drop-shadow-xs"
             onError={(e) => {
               if (!e.currentTarget.src.endsWith("/station_list5-kp_NUlc_.png")) {
@@ -144,9 +149,11 @@ export default function SolisKPICards({ summary, loading = false }: SolisKPICard
 
         {/* Right Genuine Solis 3D Image with path fallback */}
         <div className="shrink-0 pl-2">
-          <img
+          <Image
             src="/station_list6-VM077FAH.png"
             alt="Monthly Battery Energy"
+            width={96}
+            height={96}
             className="w-24 h-24 object-contain select-none pointer-events-none drop-shadow-xs"
             onError={(e) => {
               if (!e.currentTarget.src.endsWith("/station_list6-VM077FAH.png")) {
@@ -212,9 +219,11 @@ export default function SolisKPICards({ summary, loading = false }: SolisKPICard
 
         {/* Right Genuine Solis 3D Image with path fallback */}
         <div className="shrink-0 pl-2">
-          <img
+          <Image
             src="/station_list7-B5Urfb3c.png"
             alt="Lifetime Battery Energy"
+            width={96}
+            height={96}
             className="w-24 h-24 object-contain select-none pointer-events-none drop-shadow-xs"
             onError={(e) => {
               if (!e.currentTarget.src.endsWith("/station_list7-B5Urfb3c.png")) {

@@ -13,7 +13,7 @@ export async function fetchDashboardData(url: string, ttl: number, timeoutMs = 4
     let lastError: unknown;
     for (let attempt = 0; attempt < 2; attempt += 1) {
       try {
-        const response = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(timeoutMs) });
+        const response = await fetch(url, { cache: "default", signal: AbortSignal.timeout(timeoutMs) });
         lastResponse = response;
         if (response.ok || attempt === 1) return response;
       } catch (error) {
