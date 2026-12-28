@@ -277,6 +277,7 @@ export default function SolisClientDashboard({
   const [currentDate, setCurrentDate] = useState<string>(getPktDateStr);
   const [currentMonth, setCurrentMonth] = useState<string>(getPktMonthStr);
   const [currentYear, setCurrentYear] = useState<string>(getPktYearStr);
+  const operatingDateInputRef = useRef<HTMLInputElement>(null);
 
   const searchParams = useSearchParams();
   const modalParam = searchParams.get("modal");
@@ -348,7 +349,7 @@ export default function SolisClientDashboard({
   // Export Operating Data to CSV
   const handleExportOperatingData = () => {
     try {
-      let rows: string[][] = [];
+      const rows: string[][] = [];
       if (activeTab === "Day") {
         rows.push(["Timestamp", "PV (kW)", "Grid (kW)", "Battery (kW)", "Load (kW)", "Battery SOC (%)"]);
         const labels = dayCurveData?.timeLabels || [];
@@ -369,7 +370,7 @@ export default function SolisClientDashboard({
         }
       } else {
         rows.push(["Period", "PV (kWh)", "Import (kWh)", "Export (kWh)", "Charge (kWh)", "Discharge (kWh)", "Consumption (kWh)"]);
-        let ds = activeTab === "Month" ? monthData : activeTab === "Year" ? yearData : lifetimeData;
+        const ds = activeTab === "Month" ? monthData : activeTab === "Year" ? yearData : lifetimeData;
         const labels = ds?.labels || [];
         for (let i = 0; i < labels.length; i++) {
           rows.push([
@@ -526,7 +527,7 @@ export default function SolisClientDashboard({
       rangeType: "day",
       currentNowIndex: isToday ? (currentNowIndex >= 0 ? currentNowIndex : times.length - 1) : -1,
     };
-  }, [plantMeta?.capacityKwp]);
+  }, [plantMeta]);
 
   // -------------------------------------------------------------
   // Fallback Breakdown Dataset Generator for offline/resilience
@@ -670,7 +671,7 @@ export default function SolisClientDashboard({
     } catch (err) {
       console.error("Error loading client telemetry:", err);
     }
-  }, [selectedPlantId]);
+  }, [selectedPlantId, setIsDetailsLoading]);
 
   // Load Day Curve Data and Day Energy Totals
   const {remember: rememberDayCurve, refresh: refreshLiveDayCurve} = useLivePlantCurve(selectedPlantId, currentDate, setDayCurveData);
@@ -815,7 +816,7 @@ export default function SolisClientDashboard({
     } finally {
       if (!background) setIsDetailsLoading(false);
     }
-  }, [selectedPlantId]);
+  }, [selectedPlantId, setIsDetailsLoading]);
 
   const loadSelectedPeriod = activeTab === "Day" ? loadDayCurve : activeTab === "Month" ? loadMonthData
     : activeTab === "Year" ? loadYearData : loadLifetimeData;
@@ -1403,7 +1404,7 @@ export default function SolisClientDashboard({
     if (dayDailyEnergy) {
       let pvVal = Number(dayDailyEnergy.solar_pv_kwh || 0);
       let consVal = Number(dayDailyEnergy.house_load_kwh || 0);
-      let gridLoadVal = Number(dayDailyEnergy.grid_purchased_kwh || 0);
+      const gridLoadVal = Number(dayDailyEnergy.grid_purchased_kwh || 0);
 
       // If pvVal is 0 but live curve has integrated PV generation (e.g. earlier today), fallback to curve sum
       if (pvVal === 0 && dayCurveData && dayCurveData.pvData && dayCurveData.pvData.length > 0) {
@@ -1757,9 +1758,28 @@ export default function SolisClientDashboard({
                     >
                       <ChevronLeft className="w-3.5 h-3.5" />
                     </button>
-                    <span className="px-2 py-0.5 font-semibold text-slate-700 font-mono text-[11px]">
-                      {getDateDisplayString()}
-                    </span>
+                    {activeTab === "Day" ? (
+                      <button
+                        type="button"
+                        className="relative px-2 py-0.5 font-semibold text-slate-700 font-mono text-[11px] cursor-pointer hover:text-slate-900"
+                        title="Choose date"
+                        onClick={() => operatingDateInputRef.current?.showPicker?.()}
+                      >
+                        <span>{getDateDisplayString()}</span>
+                        <input
+                          ref={operatingDateInputRef}
+                          type="date"
+                          value={currentDate}
+                          onChange={(event) => setCurrentDate(event.target.value)}
+                          className="pointer-events-none absolute h-0 w-0 opacity-0"
+                          aria-label="Choose operating data date"
+                        />
+                      </button>
+                    ) : (
+                      <span className="px-2 py-0.5 font-semibold text-slate-700 font-mono text-[11px]">
+                        {getDateDisplayString()}
+                      </span>
+                    )}
                     <button
                       onClick={handleNextDate}
                       className="p-1 hover:bg-white text-slate-600 hover:text-slate-900 rounded transition-colors"

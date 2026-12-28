@@ -3,10 +3,9 @@
 import React, { useEffect, useState, Suspense, useCallback } from "react";
 import dynamic from "next/dynamic";
 import Image from "next/image";
-import { useSearchParams, useRouter } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { fetchDashboardData } from "@/lib/fetchDashboardData";
 import { useBackgroundRefresh } from "@/lib/useBackgroundRefresh";
-import { ArrowLeft, Clock, MapPin } from "lucide-react";
 
 // SolisCloud Replicated Components
 import SolisSidebar from "@/components/SolisSidebar";
@@ -35,11 +34,6 @@ import SolisDeviceOverviewPage from "@/components/SolisDeviceOverviewPage";
 import SolisAlarmDetailsView, { AlarmDetailRecord } from "@/components/SolisAlarmDetailsView";
 import SolisSettingsPage from "@/components/SolisSettingsPage";
 import { SidebarViewType } from "@/components/SolisSidebar";
-
-// Client Detailed 4-Graph Components
-import ClientTiles from "@/components/ClientTiles";
-import DualPowerSOCCharts from "@/components/DualPowerSOCCharts";
-import EnergyBreakdownCharts from "@/components/EnergyBreakdownCharts";
 
 import {
   PlantInfo,

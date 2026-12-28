@@ -1,4 +1,4 @@
-const thermalFields = ['min_cell_voltage','max_cell_voltage','cell_voltage_delta_mv','avg_temp_c','min_temp_c','max_temp_c','min_temp_location','max_temp_location'];
+const thermalFields = ['min_cell_voltage','max_cell_voltage','cell_voltage_delta_mv','min_cell_location','max_cell_location','avg_temp_c','min_temp_c','max_temp_c','min_temp_location','max_temp_location'];
 
 // Caller supplies a connected client; both writes commit together.
 async function writeBms(client, row) {

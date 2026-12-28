@@ -122,10 +122,11 @@ export default function BmsTempHistoryChart({
   const [unavailableInverters, setUnavailableInverters] = useState<string[]>([]);
 
   // Filters
-  const dayFormat = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Karachi" });
-  const today = dayFormat.format(new Date());
-  const sevenDaysAgo = dayFormat.format(new Date(Date.now() - 7 * 86400000));
-  const [dateFrom, setDateFrom] = useState(power ? today : sevenDaysAgo);
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Karachi" }).format(new Date());
+  const [dateFrom, setDateFrom] = useState(() => {
+    const fmt = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Karachi" });
+    return power ? today : fmt.format(new Date(Date.now() - 7 * 86400000));
+  });
   const [dateTo, setDateTo] = useState(today);
   const [granularity, setGranularity] = useState<"5min" | "hourly" | "daily">(power ? "5min" : "hourly");
   const [selectedInverter, setSelectedInverter] = useState<string>(inverterSn || "all");

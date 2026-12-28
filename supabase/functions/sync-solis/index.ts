@@ -340,6 +340,7 @@ async function syncBms(session: Session, plant: (typeof PLANTS)[0], date: string
         // the five-minute row for SOC, power, state and configuration only.
         const thermalFields = [
           "min_cell_voltage", "max_cell_voltage", "cell_voltage_delta_mv",
+          "min_cell_location", "max_cell_location",
           "avg_temp_c", "min_temp_c", "max_temp_c",
           "min_temp_location", "max_temp_location",
         ];

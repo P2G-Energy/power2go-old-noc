@@ -204,47 +204,38 @@ async function uploadCurveBatch(rows) {
 
     for (const r of chunk) {
       valueClauses.push(
-        `($${pIdx}, $${pIdx + 1}, $${pIdx + 2}, $${pIdx + 3}, $${pIdx + 4}, $${pIdx + 5}, $${pIdx + 6}, $${pIdx + 7}, $${pIdx + 8}, $${pIdx + 9}, $${pIdx + 10}, $${pIdx + 11}, $${pIdx + 12}, $${pIdx + 13})`
+        `($${pIdx}, $${pIdx + 1}, $${pIdx + 2}, $${pIdx + 3}, $${pIdx + 4}, $${pIdx + 5}, $${pIdx + 6}, $${pIdx + 7}, $${pIdx + 8}, $${pIdx + 9})`
       );
       params.push(
         r.stationId,
         r.dateStr,
         r.epoch,
         r.tStr,
-        r.bW,
         r.bKw,
         r.bState,
         r.soc,
-        r.sW,
         r.sKw,
-        r.gW,
         r.gKw,
-        r.lW,
         r.lKw
       );
-      pIdx += 14;
+      pIdx += 10;
     }
 
     const batchSql = `
       INSERT INTO solis_battery_power_curve (
         station_id, curve_date, timestamp_epoch, time_str,
-        battery_power_w, battery_power_kw, battery_state,
-        battery_soc, solar_power_w, solar_power_kw,
-        grid_power_w, grid_power_kw, load_power_w, load_power_kw
+        battery_power_kw, battery_state, battery_soc,
+        solar_power_kw, grid_power_kw, load_power_kw
       ) VALUES ${valueClauses.join(", ")}
       ON CONFLICT (station_id, curve_date, time_str) DO UPDATE SET
         timestamp_epoch = EXCLUDED.timestamp_epoch,
-        battery_power_w = EXCLUDED.battery_power_w,
         battery_power_kw = EXCLUDED.battery_power_kw,
         battery_state = EXCLUDED.battery_state,
         battery_soc = EXCLUDED.battery_soc,
-        solar_power_w = EXCLUDED.solar_power_w,
         solar_power_kw = EXCLUDED.solar_power_kw,
-        grid_power_w = EXCLUDED.grid_power_w,
         grid_power_kw = EXCLUDED.grid_power_kw,
         /* Historical SolisCloud responses may omit load. Never erase a
            verified value already recovered from raw telemetry. */
-        load_power_w = COALESCE(EXCLUDED.load_power_w, solis_battery_power_curve.load_power_w),
         load_power_kw = COALESCE(EXCLUDED.load_power_kw, solis_battery_power_curve.load_power_kw)
     `;
 
@@ -528,9 +519,9 @@ async function runLiveSync() {
           station_id, energy_date, solar_pv_kwh, house_load_kwh,
           battery_charge_kwh, battery_discharge_kwh,
           grid_purchased_kwh, grid_sold_kwh, backup_load_kwh,
-          self_consumption_kwh, peak_sun_hours, currency, raw, updated_at
+          self_consumption_kwh, peak_sun_hours, currency, updated_at
         ) VALUES (
-          $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, NOW()
+          $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, NOW()
         ) ON CONFLICT (station_id, energy_date) DO UPDATE SET
           solar_pv_kwh = GREATEST(COALESCE(EXCLUDED.solar_pv_kwh, 0), COALESCE(solis_daily_energy.solar_pv_kwh, 0)),
           house_load_kwh = GREATEST(COALESCE(EXCLUDED.house_load_kwh, 0), COALESCE(solis_daily_energy.house_load_kwh, 0)),
@@ -542,7 +533,6 @@ async function runLiveSync() {
           self_consumption_kwh = GREATEST(COALESCE(EXCLUDED.self_consumption_kwh, 0), COALESCE(solis_daily_energy.self_consumption_kwh, 0)),
           peak_sun_hours = GREATEST(COALESCE(EXCLUDED.peak_sun_hours, 0), COALESCE(solis_daily_energy.peak_sun_hours, 0)),
           currency = EXCLUDED.currency,
-          raw = EXCLUDED.raw,
           updated_at = NOW();
       `;
       await pool.query(upsertEnergySql, [
@@ -558,7 +548,6 @@ async function runLiveSync() {
         numOrNull(todayRecord?.oneSelf ?? mix.oneSelf),
         numOrNull(todayRecord?.fullHour ?? mix.fullHour),
         String(todayRecord?.moneyStr || mix.money || "PKR"),
-        JSON.stringify(todayRecord || mix),
       ]);
 
     } catch (err) {
@@ -767,6 +756,78 @@ async function startDaemon() {
   }, SIX_HOURS);
 }
 
+async function restoreDeletedBatteryCurve() {
+  const start = new Date("2025-05-01T00:00:00Z");
+  const end = new Date("2026-09-28T00:00:00Z");
+  await doLogin();
+  let days = 0;
+  let points = 0;
+  for (const plant of PLANTS) {
+    const plantStart = new Date(Math.max(start.getTime(), Date.parse(plant.commissioning)));
+    for (let cursor = new Date(plantStart); cursor <= end; cursor.setUTCDate(cursor.getUTCDate() + 1)) {
+      const date = cursor.toISOString().slice(0, 10);
+      try {
+        console.log(`[Fetch 10m] ${plant.name} ${date}`);
+        const response = await postRequest("/api/chart/station/day/v2", {
+          id: plant.id, time: date, timeZone: 5,
+        });
+        if (response.json?.success && response.json.data) {
+          const rows = parseCurveRows(plant.id, date, response.json.data);
+          const tenMinuteRows = downsampleCurveToTenMinutes(rows);
+          if (tenMinuteRows.length) {
+            await uploadCurveBatch(tenMinuteRows);
+            points += tenMinuteRows.length;
+            days++;
+            console.log(`[Restored 10m] ${plant.name} ${date}: +${tenMinuteRows.length} points`);
+          }
+        }
+      } catch (error) {
+        console.error(`[Restore error] ${plant.name} ${date}: ${error.message}`);
+      }
+      await new Promise((resolve) => setTimeout(resolve, 150));
+    }
+  }
+  console.log(`[Restore complete] ${days} plant-days, ${points} five-minute points`);
+}
+
+function downsampleCurveToTenMinutes(rows) {
+  const buckets = new Map();
+  for (const row of rows) {
+    const epoch = Number(row.epoch);
+    if (!Number.isFinite(epoch)) continue;
+    const bucketEpoch = Math.floor(epoch / 600) * 600;
+    const key = `${row.stationId}|${row.dateStr}|${bucketEpoch}`;
+    const localParts = String(row.tStr || "00:00:00").split(":").map(Number);
+    const localMinute = Number.isFinite(localParts[1]) ? localParts[1] : 0;
+    const localHour = Number.isFinite(localParts[0]) ? localParts[0] : 0;
+    const localSecond = Number.isFinite(localParts[2]) ? localParts[2] : 0;
+    const bucketLocalMinute = Math.floor(localMinute / 10) * 10;
+    const localTime = `${String(localHour).padStart(2, "0")}:${String(bucketLocalMinute).padStart(2, "0")}:${String(localSecond).padStart(2, "0")}`;
+    const bucket = buckets.get(key) || { ...row, epoch: bucketEpoch, tStr: localTime, values: [] };
+    bucket.values.push(row);
+    buckets.set(key, bucket);
+  }
+  const avg = (values, field) => {
+    const numbers = values.map((value) => Number(value[field])).filter(Number.isFinite);
+    return numbers.length ? numbers.reduce((sum, value) => sum + value, 0) / numbers.length : null;
+  };
+  return [...buckets.values()].map((bucket) => {
+    const values = bucket.values;
+    return {
+      stationId: bucket.stationId,
+      dateStr: bucket.dateStr,
+      epoch: bucket.epoch,
+      tStr: bucket.tStr,
+      bKw: avg(values, "bKw"),
+      bState: values.at(-1)?.bState ?? null,
+      soc: avg(values, "soc"),
+      sKw: avg(values, "sKw"),
+      gKw: avg(values, "gKw"),
+      lKw: avg(values, "lKw"),
+    };
+  });
+}
+
 if (process.argv.includes("--run-audit-now")) {
   (async () => {
     try {
@@ -778,6 +839,11 @@ if (process.argv.includes("--run-audit-now")) {
       process.exit(1);
     }
   })();
+} else if (process.argv.includes("--restore-deleted-battery-curve")) {
+  restoreDeletedBatteryCurve().then(() => pool.end()).catch((error) => {
+    console.error("Restore failed:", error);
+    pool.end().finally(() => process.exit(1));
+  });
 } else {
   startDaemon().catch((err) => {
     console.error("Fatal Daemon Startup Error:", err);

@@ -1,7 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
-import { NocAlertManager } from "@/components/NocAlertManager";
 import PwaServiceWorkerRegistration from "@/components/PwaServiceWorkerRegistration";
 
 const geistSans = Geist({
