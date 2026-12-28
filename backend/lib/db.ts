@@ -177,20 +177,26 @@ export async function getAuthorizedPlants(): Promise<PlantInfo[]> {
 
     // Also get the latest curve reading so the tile always matches the latest point on the graph
     const curveRes = await pool.query(`
-      SELECT DISTINCT ON (station_id)
-        station_id,
-        curve_date::text as curve_date_str,
-        time_str,
-        solar_power_kw,
-        battery_power_kw,
-        battery_state,
-        battery_soc,
-        grid_power_kw,
-        load_power_kw
-      FROM solis_battery_power_curve
-      ${testOnly ? "WHERE station_id LIKE 'TEST-%'" : ""}
-      ORDER BY station_id, timestamp_epoch DESC
-    `);
+      SELECT latest.station_id,
+             latest.curve_date::text AS curve_date_str,
+             latest.time_str,
+             latest.solar_power_kw,
+             latest.battery_power_kw,
+             latest.battery_state,
+             latest.battery_soc,
+             latest.grid_power_kw,
+             latest.load_power_kw
+      FROM unnest($1::text[]) AS plants(station_id)
+      CROSS JOIN LATERAL (
+        SELECT station_id, curve_date, time_str,
+               solar_power_kw, battery_power_kw, battery_state,
+               battery_soc, grid_power_kw, load_power_kw
+        FROM solis_battery_power_curve
+        WHERE station_id = plants.station_id
+        ORDER BY curve_date DESC, time_str DESC
+        LIMIT 1
+      ) latest
+    `, [[...currentStations.values()].map(([stationId]) => stationId)]);
     const curveMap = new Map<string, any>();
     curveRes.rows.forEach((r) => curveMap.set(r.station_id, r));
 
@@ -1569,7 +1575,7 @@ export async function getPlantOverviewData(): Promise<SolisOverviewResponse> {
                solar_power_kw, battery_power_kw, battery_state, battery_soc
         FROM solis_battery_power_curve
         WHERE station_id = plants.station_id
-        ORDER BY timestamp_epoch DESC
+        ORDER BY curve_date DESC, time_str DESC
         LIMIT 1
       ) latest
     `, [latestRes.rows.map((plant) => plant.station_id)]);

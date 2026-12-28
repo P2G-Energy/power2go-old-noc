@@ -3,6 +3,7 @@
 
 import React, { useState, useRef, useEffect } from "react";
 import Image from "next/image";
+import Link from "next/link";
 import {
   Wrench,
   BarChart3,
@@ -495,6 +496,10 @@ export default function SolisSidebar({
           )}
 
           {/* 4. SETTINGS MENU (Direct Link to System Settings & Compulsory Day-One Report) */}
+          <Link href="/calculator" className={`flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-xs font-semibold transition-all ${isCollapsed ? "mx-auto h-11 w-11 justify-center px-0" : ""} text-slate-600 hover:bg-emerald-50 hover:text-emerald-700`} title="Solar Calculator">
+            <Sun className="h-4 w-4 text-amber-500" />
+            {!isCollapsed && <span>Solar Calculator</span>}
+          </Link>
           {isCollapsed ? (
             <div className="relative group">
               <button
@@ -652,6 +657,7 @@ export default function SolisSidebar({
 
                 {/* 4. Settings (Mobile) */}
                 <div>
+                  <Link href="/calculator" onClick={onCloseMobile} className="mb-2 flex w-full items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium text-slate-600 hover:bg-emerald-50 hover:text-emerald-700"><Sun className="h-3.5 w-3.5 text-amber-500" /><span>Solar Calculator</span></Link>
                   <div className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider px-3 mb-1">
                     Administration
                   </div>
