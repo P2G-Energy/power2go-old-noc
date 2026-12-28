@@ -23,7 +23,7 @@ async function main() {
       round(min(solar_power_kw)::numeric,2)::float min_pv,
       round(max(solar_power_kw)::numeric,2)::float max_pv
     FROM solis_battery_power_curve WHERE station_id=$1 AND curve_date=$2`, [station, date]);
-  const raw = await c.query(`SELECT count(*)::int rows, count(*) FILTER (WHERE NULLIF(raw_data->>'totalLoadPower','') IS NOT NULL)::int load_rows FROM solis_telemetry WHERE station_id=$1 AND recorded_at >= ($2::date::timestamp AT TIME ZONE 'Asia/Karachi') AND recorded_at < (($2::date+1)::timestamp AT TIME ZONE 'Asia/Karachi')`, [station, date]);
+  const raw = await c.query(`SELECT count(*)::int rows, count(*) FILTER (WHERE load_power_kw IS NOT NULL)::int load_rows FROM solis_telemetry WHERE station_id=$1 AND recorded_at >= ($2::date::timestamp AT TIME ZONE 'Asia/Karachi') AND recorded_at < (($2::date+1)::timestamp AT TIME ZONE 'Asia/Karachi')`, [station, date]);
   console.log(JSON.stringify({ daily: daily.rows[0] || null, curve: curve.rows[0], raw: raw.rows[0] }, null, 2));
   await c.end();
 }

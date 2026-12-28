@@ -19,10 +19,10 @@ async function main() {
         SELECT station_id,
           (recorded_at AT TIME ZONE 'Asia/Karachi')::date AS curve_date,
           FLOOR(EXTRACT(EPOCH FROM ((recorded_at AT TIME ZONE 'Asia/Karachi')::time)) / 300)::int AS slot,
-          AVG(NULLIF(raw_data->>'totalLoadPower', '')::numeric) AS load_kw
+          AVG(load_power_kw) AS load_kw
         FROM solis_telemetry
         WHERE recorded_at >= ((CURRENT_DATE - INTERVAL '19 days')::date::timestamp AT TIME ZONE 'Asia/Karachi')
-          AND NULLIF(raw_data->>'totalLoadPower', '') IS NOT NULL
+          AND load_power_kw IS NOT NULL
         GROUP BY station_id, curve_date, slot
       ), updated AS (
         UPDATE solis_battery_power_curve c

@@ -21,7 +21,7 @@ async function main() {
       database: `SELECT now() audited_at, pg_database_size(current_database()) bytes, pg_size_pretty(pg_database_size(current_database())) size`,
       tables: `SELECT c.relname table_name, pg_size_pretty(pg_total_relation_size(c.oid)) total_size, pg_size_pretty(pg_relation_size(c.oid)) data_size, pg_size_pretty(pg_indexes_size(c.oid)) index_size, s.n_live_tup, s.n_dead_tup FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace LEFT JOIN pg_stat_user_tables s ON s.relid=c.oid WHERE n.nspname='public' AND c.relkind='r' ORDER BY pg_total_relation_size(c.oid) DESC`,
       duplicates: `SELECT (SELECT count(*)-count(DISTINCT(station_id,recorded_at)) FROM public.solis_telemetry) telemetry_extras, (SELECT count(*)-count(DISTINCT(station_id,inverter_sn,battery_sn,recorded_at)) FROM public.solis_bms_telemetry) bms_natural_key_extras`,
-      json: `SELECT pg_size_pretty(sum(pg_column_size(raw_data))) telemetry_raw_size, pg_size_pretty((SELECT sum(pg_column_size(raw)) FROM public.solis_bms_telemetry)) bms_raw_size FROM public.solis_telemetry`,
+      json: `SELECT 'removed' AS telemetry_raw_size, 'removed' AS bms_raw_size`,
     };
     const result = {};
     for (const [name, sql] of Object.entries(queries)) result[name] = (await client.query(sql)).rows;

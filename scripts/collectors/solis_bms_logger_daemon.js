@@ -1,3 +1,4 @@
+const { writeBms } = require('../lib/write-bms');
 /**
  * Dedicated Solis BMS Raw Cell & Temperature 5-Minute Continuous Logger
  * Logs actual live hardware registers:
@@ -143,37 +144,7 @@ async function collectBmsTelemetryCycle() {
             const maxV = b.bmsMaxU !== undefined ? Number(b.bmsMaxU) : null;
             const deltaMv = minV !== null && maxV !== null ? Math.round(Math.abs(maxV - minV) * 1000) : null;
 
-            const query = `
-              INSERT INTO solis_bms_telemetry (
-                station_id, inverter_sn, battery_sn, recorded_at,
-                soc_percent, soh_percent, bms_state, bms_alarm,
-                failure_info_01, failure_info_02, loop_cycles,
-                battery_voltage, battery_current, bms_power_kw,
-                charging_voltage_target, charge_current_limit, discharge_current_limit, discharge_cutoff_voltage,
-                min_cell_voltage, max_cell_voltage, cell_voltage_delta_mv,
-                min_cell_location, max_cell_location,
-                avg_temp_c, min_temp_c, max_temp_c,
-                min_temp_location, max_temp_location,
-                module_count, string_count, capacity_ah, rated_kwh,
-                battery_type, discharge_cutoff_soc, charge_reserve_soc,
-                uvp_protection_v, ovp_protection_v, fcv_float_v, acv_absorption_v,
-                raw
-              ) VALUES (
-                $1, $2, $3, $4,
-                $5, $6, $7, $8,
-                $9, $10, $11,
-                $12, $13, $14,
-                $15, $16, $17, $18,
-                $19, $20, $21,
-                $22, $23,
-                $24, $25, $26,
-                $27, $28,
-                $29, $30, $31, $32,
-                $33, $34, $35,
-                $36, $37, $38, $39,
-                $40
-              ) ON CONFLICT (station_id, inverter_sn, battery_sn, recorded_at) DO NOTHING;
-            `;
+            const columns = ["station_id","inverter_sn","battery_sn","recorded_at","soc_percent","soh_percent","bms_state","bms_alarm","failure_info_01","failure_info_02","loop_cycles","battery_voltage","battery_current","bms_power_kw","charging_voltage_target","charge_current_limit","discharge_current_limit","discharge_cutoff_voltage","min_cell_voltage","max_cell_voltage","cell_voltage_delta_mv","min_cell_location","max_cell_location","avg_temp_c","min_temp_c","max_temp_c","min_temp_location","max_temp_location","module_count","string_count","capacity_ah","rated_kwh","battery_type","discharge_cutoff_soc","charge_reserve_soc","uvp_protection_v","ovp_protection_v","fcv_float_v","acv_absorption_v","raw"];
 
             const values = [
               plant.stationId,
@@ -218,7 +189,10 @@ async function collectBmsTelemetryCycle() {
               JSON.stringify(b)
             ];
 
-            await pool.query(query, values);
+            const client = await pool.connect();
+            try { await client.query('BEGIN'); await writeBms(client, Object.fromEntries(columns.map((key, i) => [key, values[i]]))); await client.query('COMMIT'); }
+            catch (error) { await client.query('ROLLBACK'); throw error; }
+            finally { client.release(); }
             totalRacksLogged++;
             console.log(`  ✓ Logged: ${plant.name} | Rack: ${b.batterySn} | Min: ${b.bmsMinTemp}°C (${b.bmsMintempLocStr}) | Max: ${b.bmsMaxTemp}°C (${b.bmsMaxtempLocStr}) | Avg: ${b.bmsTemp}°C`);
           }

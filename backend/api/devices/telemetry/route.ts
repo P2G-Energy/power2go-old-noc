@@ -1,3 +1,4 @@
+import { bmsReadSource } from "@backend/lib/bmsReadSource";
 import { NextRequest, NextResponse } from "next/server";
 import { pool } from "@backend/lib/db";
 
@@ -34,7 +35,7 @@ export async function GET(request: NextRequest) {
         SELECT DISTINCT ON (battery_sn) battery_sn AS sn, bms_power_kw::float AS "powerKw",
                battery_voltage::float AS "voltageV", avg_temp_c::float AS "temperatureC",
                soc_percent::float AS "socPercent", recorded_at AS "recordedAt"
-        FROM solis_bms_telemetry
+        FROM ${bmsReadSource} AS solis_bms_telemetry
         WHERE battery_sn = ANY($1::text[])
         ORDER BY battery_sn, recorded_at DESC
       `, [serials]),

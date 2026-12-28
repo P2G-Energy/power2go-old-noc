@@ -1,0 +1,16 @@
+{
+  "collectedAt": "2026-12-26T11:07:53.497Z",
+  "stationId": "1298491919450958553",
+  "stationName": "OPL Residence",
+  "date": "2026-12-26",
+  "windowMinutes": 5,
+  "live": {
+    "success": false,
+    "code": "Z0001",
+    "msg": "Login has expired. Please login again",
+    "data": null
+  },
+  "curvePoints": [],
+  "source": "SolisCloud",
+  "persistedToSupabase": false
+}

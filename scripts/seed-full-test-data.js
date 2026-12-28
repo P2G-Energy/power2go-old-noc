@@ -1,4 +1,5 @@
 const { Client } = require("pg");
+const { writeBms } = require('./lib/write-bms');
 const fs = require("fs");
 const path = require("path");
 
@@ -17,6 +18,10 @@ const plantNames = ["Ahmed Khan Residence", "Bilal Trading Company", "Sara Texti
 
 function batchInsert(client, table, columns, rows) {
   return (async () => {
+    if (table === 'solis_bms_telemetry') {
+      for (const row of rows) await writeBms(client, Object.fromEntries(columns.map((key, i) => [key, row[i]])));
+      return;
+    }
     for (let start = 0; start < rows.length; start += 2000) {
       const chunk = rows.slice(start, start + 2000);
       const params = [];
@@ -118,12 +123,12 @@ async function main() {
       if (p <= 10) alarms.push([station, plantNames[p - 1], `TEST-DEVICE-${n}`, "TEST-001", "Synthetic SolisCloud device alarm", new Date(), "Synthetic test alarm", "1", "Alarm", "Test data"]);
     }
 
-    await batchInsert(client, "solis_telemetry_latest", ["station_id","station_name","location","installed_capacity_kw","inverter_sn","inverter_model","datalogger_sn","data_timestamp","battery_soc","battery_soh","battery_power_kw","battery_direction","solar_power_kw","grid_power_kw","grid_direction","load_power_kw","summary","raw_data"], latest);
-    await batchInsert(client, "solis_telemetry", ["recorded_at","station_id","station_name","location","installed_capacity_kw","inverter_sn","inverter_model","datalogger_sn","data_timestamp","battery_soc","battery_soh","battery_power_kw","battery_direction","battery_voltage","battery_current","bms_power_kw","bms_temp","bms_min_temp","bms_max_temp","solar_power_kw","grid_power_kw","load_power_kw","grid_direction","grid_frequency_hz","grid_power_factor","inverter_temp_c","battery_type","raw_data","summary"], telemetry);
+    await batchInsert(client, "solis_telemetry_latest", ["station_id","station_name","location","installed_capacity_kw","inverter_sn","inverter_model","datalogger_sn","data_timestamp","battery_soc","battery_soh","battery_power_kw","battery_direction","solar_power_kw","grid_power_kw","grid_direction","load_power_kw"], latest);
+    await batchInsert(client, "solis_telemetry", ["recorded_at","station_id","station_name","location","installed_capacity_kw","inverter_sn","inverter_model","datalogger_sn","data_timestamp","battery_soc","battery_soh","battery_power_kw","battery_direction","battery_voltage","battery_current","bms_power_kw","bms_temp","bms_min_temp","bms_max_temp","solar_power_kw","grid_power_kw","load_power_kw","grid_direction","grid_frequency_hz","grid_power_factor","inverter_temp_c","battery_type"], telemetry);
     await batchInsert(client, "solis_daily_energy", ["station_id","energy_date","solar_pv_kwh","house_load_kwh","battery_charge_kwh","battery_discharge_kwh","grid_purchased_kwh","grid_sold_kwh","backup_load_kwh","self_consumption_kwh","peak_sun_hours","currency","raw"], daily);
     await batchInsert(client, "solis_battery_power_curve", ["station_id","curve_date","timestamp_epoch","time_str","solar_power_w","solar_power_kw","battery_power_w","battery_state","battery_soc","grid_power_w","grid_power_kw","load_power_kw","load_power_w"], curves);
     await batchInsert(client, "solis_inverter_day_curve", ["inverter_sn","curve_date","time_str","pac_kw","battery_power_kw","battery_soc","battery_voltage","inverter_temp_c","e_today","bypass_load_kw","u_ac1","u_ac2","u_ac3","i_ac1","i_ac2","i_ac3"], inverterCurves);
-    await batchInsert(client, "solis_bms_telemetry", ["recorded_at","station_id","inverter_sn","battery_sn","soc_percent","soh_percent","bms_state","battery_voltage","battery_current","bms_power_kw","charging_voltage_target","charge_current_limit","discharge_current_limit","discharge_cutoff_voltage","min_cell_voltage","max_cell_voltage","cell_voltage_delta_mv","min_cell_location","max_cell_location","avg_temp_c","min_temp_c","max_temp_c","module_count","string_count","capacity_ah","rated_kwh","battery_type","raw","decoded_faults"], bms);
+    await batchInsert(client, "solis_bms_telemetry", ["recorded_at","station_id","inverter_sn","battery_sn","soc_percent","soh_percent","bms_state","battery_voltage","battery_current","bms_power_kw","charging_voltage_target","charge_current_limit","discharge_current_limit","discharge_cutoff_voltage","min_cell_voltage","max_cell_voltage","cell_voltage_delta_mv","min_cell_location","max_cell_location","avg_temp_c","min_temp_c","max_temp_c","module_count","string_count","capacity_ah","rated_kwh","battery_type"], bms);
     await batchInsert(client, "solis_inverter_firmware", ["inverter_sn","plant_name","inverter_label","firmware_version","model","updated_at"], firmware);
     await batchInsert(client, "noc_alarm_settings", ["station_id","enabled","generation_threshold_kwh","charge_threshold_kwh","discharge_threshold_kwh","email_enabled","in_app_enabled","alarm_types"], settings);
     await batchInsert(client, "noc_incidents", ["station_id","station_name","severity","category","title","description","status"], incidents);

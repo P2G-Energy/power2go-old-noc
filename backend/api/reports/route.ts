@@ -1,3 +1,4 @@
+import { bmsReadSource } from "@backend/lib/bmsReadSource";
 import { NextRequest, NextResponse } from "next/server";
 import { pool } from "@backend/lib/db";
 import { directionJoin, inverterDirections, packPower } from "@backend/lib/batteryReportPower";
@@ -343,7 +344,7 @@ export async function GET(request: NextRequest) {
       let specificStationId = "";
       if (deviceSn && deviceSn !== "All") {
         const stRes = await pool.query(
-          `SELECT station_id FROM solis_bms_telemetry WHERE battery_sn = $1 LIMIT 1`,
+          `SELECT station_id FROM ${bmsReadSource} AS solis_bms_telemetry WHERE battery_sn = $1 LIMIT 1`,
           [deviceSn]
         );
         specificStationId = stRes.rows[0]?.station_id || "";
@@ -356,7 +357,7 @@ export async function GET(request: NextRequest) {
         WITH ${inverterDirections("$2")}, samples AS (
           SELECT battery_sn, recorded_at, ${packPower} AS bms_power_kw,
                  LEAD(recorded_at) OVER (PARTITION BY battery_sn ORDER BY recorded_at) AS next_at
-          FROM solis_bms_telemetry b
+          FROM ${bmsReadSource} b
           ${directionJoin}
           WHERE recorded_at >= ($1::date::timestamp AT TIME ZONE 'Asia/Karachi')
             AND recorded_at < (($2::date + 1)::timestamp AT TIME ZONE 'Asia/Karachi')
@@ -396,7 +397,7 @@ export async function GET(request: NextRequest) {
             b.min_cell_location as min_cell_loc,
             b.max_cell_location as max_cell_loc,
             COALESCE(b.bms_power_kw, 0) as power_kw
-          FROM solis_bms_telemetry b
+          FROM ${bmsReadSource} b
           LEFT JOIN solis_telemetry_latest l ON l.station_id = b.station_id
           WHERE b.recorded_at < (($2::date + 1)::timestamp AT TIME ZONE 'Asia/Karachi')
             AND b.recorded_at <= now()
@@ -424,7 +425,7 @@ export async function GET(request: NextRequest) {
         curvePromise = pool.query(`
           WITH ${inverterDirections("$1")}, packs AS (
             SELECT DISTINCT ON (battery_sn) battery_sn, inverter_sn, station_id
-            FROM solis_bms_telemetry
+            FROM ${bmsReadSource} AS solis_bms_telemetry
             WHERE ($2::text = '' OR battery_sn = $2) AND battery_sn NOT LIKE '%-INV-BAT'
             ORDER BY battery_sn, recorded_at DESC
           ), scoped AS (

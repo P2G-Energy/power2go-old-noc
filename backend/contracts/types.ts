@@ -38,8 +38,6 @@ export interface TelemetryLatest {
   grid_power_kw: number;
   grid_direction: string;
   load_power_kw: number;
-  summary: Record<string, any>;
-  raw_data: Record<string, any>;
   is_stale?: boolean;
 }
 
@@ -110,13 +108,8 @@ export interface BmsTelemetry {
   soh_percent: number;
   bms_state: number;
   bms_alarm: number;
-  alarm_hex: string;
   failure_info_01: string;
-  fail01_hex: string;
   failure_info_02: string;
-  fail02_hex: string;
-  decoded_summary: string;
-  decoded_faults: any;
   loop_cycles: number;
   battery_voltage: number;
   battery_current: number;

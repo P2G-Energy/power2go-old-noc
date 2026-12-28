@@ -146,11 +146,18 @@ export async function GET(req: NextRequest) {
     const primaryInv = invertersData[0] || {};
     const secondaryInv = invertersData[1] || null;
     const latestBmsSummary = await pool.query(`
-      SELECT DISTINCT ON (battery_sn) battery_sn, recorded_at, soc_percent, soh_percent,
-        min_cell_voltage, max_cell_voltage, cell_voltage_delta_mv, min_temp_c, avg_temp_c, max_temp_c
-      FROM solis_bms_telemetry
-      WHERE station_id = $1 AND battery_sn IS NOT NULL AND battery_sn <> ''
-      ORDER BY battery_sn, recorded_at DESC
+      SELECT DISTINCT ON (s.battery_sn) s.battery_sn, s.recorded_at,
+        b.soc_percent, b.soh_percent, s.min_cell_voltage, s.max_cell_voltage,
+        s.cell_voltage_delta_mv, s.min_temp_c, s.avg_temp_c, s.max_temp_c
+      FROM solis_bms_cell_temperature_10m s
+      LEFT JOIN LATERAL (
+        SELECT soc_percent, soh_percent
+        FROM solis_bms_telemetry b0
+        WHERE b0.battery_sn = s.battery_sn AND b0.recorded_at <= s.recorded_at
+        ORDER BY b0.recorded_at DESC LIMIT 1
+      ) b ON true
+      WHERE s.station_id = $1 AND s.battery_sn IS NOT NULL AND s.battery_sn <> ''
+      ORDER BY s.battery_sn, s.recorded_at DESC
     `, [plantId]);
     const summaryRows = latestBmsSummary.rows;
     const tempValues = summaryRows.flatMap((r: any) => [Number(r.min_temp_c), Number(r.max_temp_c)]).filter(Number.isFinite);
@@ -504,11 +511,18 @@ export async function GET(req: NextRequest) {
     // Verified visual snapshot from the persisted Supabase BMS measurements.
     printSectionHeader("VERIFIED SNAPSHOT: Latest Supabase BMS Measurements");
     const latestBms = await pool.query(`
-      SELECT DISTINCT ON (battery_sn) battery_sn, recorded_at, soc_percent, soh_percent,
-        min_cell_voltage, max_cell_voltage, cell_voltage_delta_mv, min_temp_c, max_temp_c
-      FROM solis_bms_telemetry
-      WHERE station_id = $1 AND battery_sn IS NOT NULL AND battery_sn <> ''
-      ORDER BY battery_sn, recorded_at DESC
+      SELECT DISTINCT ON (s.battery_sn) s.battery_sn, s.recorded_at,
+        b.soc_percent, b.soh_percent, s.min_cell_voltage, s.max_cell_voltage,
+        s.cell_voltage_delta_mv, s.min_temp_c, s.max_temp_c
+      FROM solis_bms_cell_temperature_10m s
+      LEFT JOIN LATERAL (
+        SELECT soc_percent, soh_percent
+        FROM solis_bms_telemetry b0
+        WHERE b0.battery_sn = s.battery_sn AND b0.recorded_at <= s.recorded_at
+        ORDER BY b0.recorded_at DESC LIMIT 1
+      ) b ON true
+      WHERE s.station_id = $1 AND s.battery_sn IS NOT NULL AND s.battery_sn <> ''
+      ORDER BY s.battery_sn, s.recorded_at DESC
     `, [plantId]);
     const snapshotRows = latestBms.rows.map((r: any) => [
       String(r.battery_sn),

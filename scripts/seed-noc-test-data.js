@@ -65,7 +65,7 @@ async function main() {
           (station_id, station_name, location, installed_capacity_kw, inverter_sn,
            inverter_model, datalogger_sn, data_timestamp, battery_soc, battery_soh,
            battery_power_kw, battery_direction, solar_power_kw, grid_power_kw,
-           grid_direction, load_power_kw, summary, raw_data, updated_at)
+           grid_direction, load_power_kw, updated_at)
         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,98,0,'Idle',$10,0,'Import',$11,$12,$13,NOW())
       `, [stationId, plantName, index % 2 ? "Karachi, Pakistan" : "Lahore, Pakistan", capacity,
         inverterSn, "TEST-HYBRID-INVERTER", `TEST-DATALOGGER-${number}`, `${dateKey}T18:00:00+05:00`,

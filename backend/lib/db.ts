@@ -1,3 +1,4 @@
+import { bmsReadSource } from "./bmsReadSource";
 import { Pool } from "pg";
 import {
   PlantInfo,
@@ -292,35 +293,13 @@ export async function getLatestTelemetry(
   try {
     const res = await pool.query(
       `SELECT ${dashboardOnly ? `station_id, station_name, updated_at, solar_power_kw,
-        battery_soc, battery_power_kw, battery_direction, grid_power_kw, load_power_kw,
-        jsonb_build_object(
-          'batteryPercent', battery_soc,
-          'dataTimestamp', data_timestamp,
-          'psum', grid_power_kw,
-          'totalLoadPower', load_power_kw
-        ) AS raw_data,
-        jsonb_build_object(
-          'solar', jsonb_build_object('activePowerKw', solar_power_kw),
-          'battery', jsonb_build_object('socPercent', battery_soc, 'powerKw', battery_power_kw, 'direction', battery_direction),
-          'grid', jsonb_build_object('activePowerKw', grid_power_kw),
-          'load', jsonb_build_object('totalPowerKw', load_power_kw)
-        ) AS summary` : `station_id, station_name, location, installed_capacity_kw,
+        battery_soc, battery_power_kw, battery_direction, grid_power_kw, load_power_kw
+        ` : `station_id, station_name, location, installed_capacity_kw,
         inverter_sn, inverter_model, datalogger_sn, data_timestamp,
         battery_soc, battery_soh, battery_power_kw, battery_direction,
         solar_power_kw, grid_power_kw, grid_direction, load_power_kw,
-        updated_at,
-        jsonb_build_object(
-          'batteryPercent', battery_soc,
-          'dataTimestamp', data_timestamp,
-          'psum', grid_power_kw,
-          'totalLoadPower', load_power_kw
-        ) AS raw_data,
-        jsonb_build_object(
-          'solar', jsonb_build_object('activePowerKw', solar_power_kw),
-          'battery', jsonb_build_object('socPercent', battery_soc, 'powerKw', battery_power_kw, 'direction', battery_direction),
-          'grid', jsonb_build_object('activePowerKw', grid_power_kw),
-          'load', jsonb_build_object('totalPowerKw', load_power_kw)
-        ) AS summary`}
+        updated_at
+        `}
         FROM solis_telemetry_latest WHERE station_id = $1 LIMIT 1`,
       [stationId]
     );
@@ -349,8 +328,6 @@ export async function getLatestTelemetry(
       grid_power_kw: Number(row.grid_power_kw) || 0,
       grid_direction: row.grid_direction || "Normal",
       load_power_kw: Number(row.load_power_kw) || 0,
-      summary: row.summary || {},
-      raw_data: row.raw_data || {},
       is_stale: isStale,
     };
   } catch (err) {
@@ -846,7 +823,7 @@ export async function getBmsTelemetry(
   inverterSn?: string
 ): Promise<BmsTelemetry | null> {
   try {
-    let query = `SELECT * FROM solis_bms_telemetry WHERE station_id = $1`;
+    let query = `SELECT * FROM ${bmsReadSource} AS solis_bms_telemetry WHERE station_id = $1`;
     const params: any[] = [stationId];
 
     if (inverterSn) {
@@ -870,13 +847,8 @@ export async function getBmsTelemetry(
       soh_percent: Number(r.soh_percent) || 0,
       bms_state: Number(r.bms_state) || 0,
       bms_alarm: Number(r.bms_alarm) || 0,
-      alarm_hex: r.alarm_hex || "0x0000",
       failure_info_01: r.failure_info_01 || "0",
-      fail01_hex: r.fail01_hex || "0x0000",
       failure_info_02: r.failure_info_02 || "0",
-      fail02_hex: r.fail02_hex || "0x0000",
-      decoded_summary: r.decoded_summary || "Normal",
-      decoded_faults: r.decoded_faults || [],
       loop_cycles: Number(r.loop_cycles) || 0,
       battery_voltage: Number(r.battery_voltage) || 0,
       battery_current: Number(r.battery_current) || 0,
@@ -1569,7 +1541,7 @@ export async function getPlantOverviewData(): Promise<SolisOverviewResponse> {
   try {
     if (!connectionString) throw new Error("Database connection is not configured.");
     const latestRes = await pool.query(
-      `SELECT station_id, station_name, location, installed_capacity_kw, solar_power_kw, battery_soc, updated_at, raw_data FROM solis_telemetry_latest`
+      `SELECT station_id, station_name, location, installed_capacity_kw, solar_power_kw, battery_soc, updated_at FROM solis_telemetry_latest`
     );
     const latestMap = new Map<string, any>();
     latestRes.rows.forEach((r) => latestMap.set(r.station_id, r));
@@ -1636,7 +1608,6 @@ export async function getPlantOverviewData(): Promise<SolisOverviewResponse> {
       };
       const curveRow = curveMap.get(p.id);
       const energy = energyMap.get(p.id) || {};
-      const raw = dbRow?.raw_data || {};
 
       let status: "Online" | "Offline" | "Alarm" = p.defaultStatus;
       let invOnline = 0;
@@ -1665,37 +1636,33 @@ export async function getPlantOverviewData(): Promise<SolisOverviewResponse> {
       const livePower = status === "Online" ? (Number(curveRow?.solar_power_kw) || Number(dbRow?.solar_power_kw) || 0) : 0;
       const capacity = Number(dbRow?.installed_capacity_kw) || p.defaultCapacity;
 
-      const dailyYield = Number(energy.daily_pv) || Number(raw.dayEnergy) || 0;
-      const dailyCharge = Number(energy.daily_charge) || Number(raw.batteryTodayChargeEnergy) || 0;
-      const dailyDischarge = Number(energy.daily_discharge) || Number(raw.batteryTodayDischargeEnergy) || 0;
+      const dailyYield = Number(energy.daily_pv) || 0;
+      const dailyCharge = Number(energy.daily_charge) || 0;
+      const dailyDischarge = Number(energy.daily_discharge) || 0;
 
-      let totalYieldVal = Number(energy.total_pv) || Number(raw.allEnergy) || 0;
-      let totalYieldStr = raw.allEnergyStr
-        ? `${totalYieldVal}${raw.allEnergyStr}`
-        : totalYieldVal >= 1000
+      let totalYieldVal = Number(energy.total_pv) || 0;
+      let totalYieldStr = totalYieldVal >= 1000
           ? `${(totalYieldVal / 1000).toFixed(3)}MWh`
           : `${totalYieldVal.toFixed(1)}kWh`;
 
-      let totalChargeVal = Number(energy.total_charge) || Number(raw.batteryChargeTotalEnergy) || 0;
-      let totalChargeStr = raw.batteryChargeTotalEnergyStr
-        ? `${totalChargeVal}${raw.batteryChargeTotalEnergyStr}`
-        : totalChargeVal >= 1000
+      let totalChargeVal = Number(energy.total_charge) || 0;
+      let totalChargeStr = totalChargeVal >= 1000
           ? `${(totalChargeVal / 1000).toFixed(3)}MWh`
           : `${totalChargeVal.toFixed(0)}kWh`;
 
       // Convert monthly kWh to MWh if unit is kWh
-      const monthChargeRaw = Number(energy.month_charge) || Number(raw.batteryChargeMonthEnergy) || 0;
-      const mChargeMwh = raw.batteryChargeMonthEnergyStr === "kWh" || monthChargeRaw > 100 ? monthChargeRaw / 1000 : monthChargeRaw;
+      const monthChargeRaw = Number(energy.month_charge) || 0;
+      const mChargeMwh = monthChargeRaw > 100 ? monthChargeRaw / 1000 : monthChargeRaw;
 
-      const monthDischargeRaw = Number(energy.month_discharge) || Number(raw.batteryDischargeMonthEnergy) || 0;
-      const mDischargeMwh = raw.batteryDischargeMonthEnergyStr === "kWh" || monthDischargeRaw > 100 ? monthDischargeRaw / 1000 : monthDischargeRaw;
+      const monthDischargeRaw = Number(energy.month_discharge) || 0;
+      const mDischargeMwh = monthDischargeRaw > 100 ? monthDischargeRaw / 1000 : monthDischargeRaw;
 
       // Convert total charge/discharge to MWh
-      const allChargeRaw = Number(energy.total_charge) || Number(raw.batteryChargeTotalEnergy) || 0;
-      const aChargeMwh = raw.batteryChargeTotalEnergyStr === "kWh" || allChargeRaw > 100 ? allChargeRaw / 1000 : allChargeRaw;
+      const allChargeRaw = Number(energy.total_charge) || 0;
+      const aChargeMwh = allChargeRaw > 100 ? allChargeRaw / 1000 : allChargeRaw;
 
-      const allDischargeRaw = Number(energy.total_discharge) || Number(raw.batteryDischargeTotalEnergy) || 0;
-      const aDischargeMwh = raw.batteryDischargeTotalEnergyStr === "kWh" || allDischargeRaw > 100 ? allDischargeRaw / 1000 : allDischargeRaw;
+      const allDischargeRaw = Number(energy.total_discharge) || 0;
+      const aDischargeMwh = allDischargeRaw > 100 ? allDischargeRaw / 1000 : allDischargeRaw;
 
       totalPowerKw += livePower;
       totalCapacityKwp += capacity;
@@ -1706,21 +1673,21 @@ export async function getPlantOverviewData(): Promise<SolisOverviewResponse> {
       totalAllCharge += aChargeMwh;
       totalAllDischarge += aDischargeMwh;
 
-      const ownerName = (raw.userName && raw.userName !== "O**") ? raw.userName : p.owner;
-      const ownerEmail = (raw.userEmail && !raw.userEmail.includes("****")) ? raw.userEmail : p.ownerContact;
+      const ownerName = p.owner;
+      const ownerEmail = p.ownerContact;
 
       return {
         id: p.id,
         name: dbRow?.station_name || p.name,
         address: p.address,
         status,
-        weather: raw.condTxtD || "—",
-        weatherCondition: raw.condTxtD || "Clear",
+        weather: "—",
+        weatherCondition: "Clear",
         owner: ownerName,
         ownerContact: ownerEmail,
         inverterOnline: invOnline,
         inverterTotal: invTotal,
-        installer: raw.installer || p.installer,
+        installer: p.installer,
         installerContact: p.installerContact,
         dailyYieldKwh: dailyYield,
         dailyChargeKwh: dailyCharge,

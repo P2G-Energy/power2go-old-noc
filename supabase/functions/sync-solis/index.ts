@@ -336,11 +336,30 @@ async function syncBms(session: Session, plant: (typeof PLANTS)[0], date: string
           failure_info_02: battery.batteryFailureInformation02 == null ? null : String(battery.batteryFailureInformation02),
           battery_type: battery.batteryTypeName,
         }).filter(([, value]) => value != null && value !== ""));
+        // These eight measurements now have one ten-minute owner table. Keep
+        // the five-minute row for SOC, power, state and configuration only.
+        const thermalFields = [
+          "min_cell_voltage", "max_cell_voltage", "cell_voltage_delta_mv",
+          "avg_temp_c", "min_temp_c", "max_temp_c",
+          "min_temp_location", "max_temp_location",
+        ];
+        const thermal = Object.fromEntries(thermalFields.map((field) => [field, values[field] ?? null]));
+        for (const field of thermalFields) delete values[field];
         const identity = { station_id: stationId, inverter_sn: sn, battery_sn: battery.batterySn, recorded_at: recordedAt };
         if (shouldWriteHistory) {
           const { data } = await supabase.from("solis_bms_telemetry").update(values)
             .match(identity).select("id").throwOnError();
           if (!data?.length) await supabase.from("solis_bms_telemetry").insert({ ...identity, ...values }).throwOnError();
+
+          const bucketMs = Math.floor(Date.parse(recordedAt) / 600000) * 600000;
+          const bucket = new Date(bucketMs).toISOString();
+          await supabase.from("solis_bms_cell_temperature_10m").upsert({
+            station_id: stationId,
+            inverter_sn: sn,
+            battery_sn: battery.batterySn,
+            recorded_at: bucket,
+            ...thermal,
+          }, { onConflict: "battery_sn,recorded_at" }).throwOnError();
         }
         packs++;
       }
@@ -412,15 +431,11 @@ async function syncPlant(session: Session, p: (typeof PLANTS)[0], todayDateStr: 
       curve_date: todayDateStr,
       timestamp_epoch: epoch,
       time_str: tStr,
-      battery_power_w: bW,
       battery_power_kw: Math.round((bW / 1000) * 100) / 100,
       battery_state: bW >= 0 ? 1 : 2,
       battery_soc: socVal,
-      solar_power_w: sW,
       solar_power_kw: Math.round((sW / 1000) * 100) / 100,
-      grid_power_w: gW,
       grid_power_kw: Math.round((gW / 1000) * 100) / 100,
-      load_power_w: lW,
       load_power_kw: Math.round((lW / 1000) * 100) / 100,
     };
     curveRows.push(row);
@@ -452,7 +467,7 @@ async function syncPlant(session: Session, p: (typeof PLANTS)[0], todayDateStr: 
   const liveSolarKw = latestCurvePoint?.solar_power_kw ?? Number(mix.power || 0);
   const liveBatKw = latestCurvePoint ? Math.abs(latestCurvePoint.battery_power_kw) : Math.abs(Number(mix.batteryPower || 0));
   const liveBatState = latestCurvePoint
-    ? latestCurvePoint.battery_power_w >= 0 ? "Charging" : "Discharging"
+    ? latestCurvePoint.battery_power_kw >= 0 ? "Charging" : "Discharging"
     : Number(mix.batteryPowerType) === 1 ? "Charging" : Number(mix.batteryPowerType) === 2 ? "Discharging" : "Idle";
   const liveSoc = latestCurvePoint?.battery_soc > 0 ? latestCurvePoint.battery_soc : Number(mix.batteryPercent || 0);
 

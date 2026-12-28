@@ -390,19 +390,12 @@ export default function SolisMobilePlantDetail({
 
   // Live telemetry metrics
   const liveSolar = Number(telemetry?.solar_power_kw ?? 0);
-  const weatherRaw = telemetry?.station_id === selectedPlantId ? telemetry.raw_data : undefined;
-  const weatherCondition = typeof weatherRaw?.condTxtD === "string" && weatherRaw.condTxtD !== "—"
-    ? weatherRaw.condTxtD.trim() : "";
-  const weatherRange = typeof weatherRaw?.weather === "string"
-    ? weatherRaw.weather.match(/(?:^|\s)(-?\d{1,2})\s+-\s+(-?\d{1,2})(?=\s|$)/) : null;
-  const weatherText = [weatherRange ? `${weatherRange[1]}/${weatherRange[2]}°C` : "", weatherCondition]
-    .filter(Boolean).join(" · ");
+  const weatherText = "";
   const liveLoad = Number(telemetry?.load_power_kw ?? 0);
-  const liveBatterySoc = Number(telemetry?.battery_soc && Number(telemetry.battery_soc) > 0 ? telemetry.battery_soc : ((telemetry as any)?.raw_data?.batteryPercent || 0));
+  const liveBatterySoc = Number(telemetry?.battery_soc ?? 0);
   const liveBatteryKw = Number(telemetry?.battery_power_kw ?? 0);
   const liveBatteryState = telemetry?.battery_direction ?? "—";
-  const rawPsum = (telemetry as any)?.raw_data?.psum !== undefined ? Number((telemetry as any).raw_data.psum) : 0;
-  const liveGridKw = Number(telemetry?.grid_power_kw && Number(telemetry.grid_power_kw) !== 0 ? telemetry.grid_power_kw : rawPsum);
+  const liveGridKw = Number(telemetry?.grid_power_kw ?? 0);
   const powerSeriesControls = [
     { key: "pv", label: "PV", color: "#eab308" },
     { key: "grid", label: "Grid", color: "#3b82f6" },
@@ -625,7 +618,7 @@ export default function SolisMobilePlantDetail({
           <div className="flex items-center gap-2">
             <div className="flex items-center gap-1 font-semibold text-slate-700">
               <Sun className="h-3.5 w-3.5 text-amber-400 fill-amber-300" />
-              <span className="text-[11px] font-semibold text-slate-700" title={weatherRaw?.weatherUpdateDateStr}>{weatherText || "—"}</span>
+              <span className="text-[11px] font-semibold text-slate-700">{weatherText || "—"}</span>
             </div>
             <span className="px-2.5 py-0.5 rounded-full border border-emerald-200 bg-emerald-50 text-[10px] font-semibold text-emerald-600">
               Online

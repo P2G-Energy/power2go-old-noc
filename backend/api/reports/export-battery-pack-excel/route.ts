@@ -1,3 +1,4 @@
+import { bmsReadSource } from "@backend/lib/bmsReadSource";
 import { NextRequest, NextResponse } from "next/server";
 import { pool } from "@backend/lib/db";
 import { normalizeReportNumber } from "@/lib/reportNumberFormat";
@@ -51,7 +52,7 @@ export async function GET(request: NextRequest) {
         failure_info_01,
         failure_info_02,
         loop_cycles
-      FROM solis_bms_telemetry
+      FROM ${bmsReadSource} AS solis_bms_telemetry
       WHERE battery_sn = $1
         AND recorded_at >= COALESCE($3::date::timestamp AT TIME ZONE 'Asia/Karachi', now() - make_interval(hours => $2))
         AND recorded_at < LEAST(now(), ($4::date + 1)::timestamp AT TIME ZONE 'Asia/Karachi')
@@ -70,7 +71,7 @@ export async function GET(request: NextRequest) {
         state_str,
         advice
       FROM solis_alarm_logs
-      WHERE (device_sn = (SELECT inverter_sn FROM solis_bms_telemetry WHERE battery_sn = $1 LIMIT 1)
+      WHERE (device_sn = (SELECT inverter_sn FROM ${bmsReadSource} AS solis_bms_telemetry WHERE battery_sn = $1 LIMIT 1)
          OR concat_ws(' ', alarm_msg, protection_desc) ILIKE '%' || $1 || '%')
         AND alarm_begin_time >= COALESCE($3::date::timestamp AT TIME ZONE 'Asia/Karachi', now() - make_interval(hours => $2))
         AND alarm_begin_time < LEAST(now(), ($4::date + 1)::timestamp AT TIME ZONE 'Asia/Karachi')

@@ -34,7 +34,7 @@ async function main() {
   console.table(fleet.rows);
   const raw = await client.query(`
     SELECT recorded_at::date::text AS date, count(*)::int AS rows,
-      count(*) FILTER (WHERE NULLIF(raw_data->>'totalLoadPower', '') IS NOT NULL)::int AS raw_total_load,
+      count(*) FILTER (WHERE load_power_kw IS NOT NULL)::int AS structured_load,
       count(*) FILTER (WHERE COALESCE(load_power_kw, 0) <> 0)::int AS column_load
     FROM solis_telemetry
     WHERE recorded_at >= CURRENT_DATE - INTERVAL '20 days'

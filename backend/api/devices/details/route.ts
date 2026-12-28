@@ -1,9 +1,10 @@
+import { bmsReadSource } from "@backend/lib/bmsReadSource";
 import { NextRequest, NextResponse } from "next/server";
 import { pool } from "@backend/lib/db";
 
 const sources = {
   battery: {
-    table: "solis_bms_telemetry",
+    table: `${bmsReadSource} AS solis_bms_telemetry`,
     serial: "battery_sn",
     fields: ["soc_percent", "soh_percent", "battery_voltage", "battery_current",
       "bms_power_kw", "avg_temp_c", "charge_current_limit", "discharge_current_limit",
@@ -63,7 +64,7 @@ export async function GET(request: NextRequest) {
         FROM solis_inverter_day_curve
         WHERE inverter_sn = $1 AND curve_date = $2::date
           AND ($4::boolean OR EXISTS (
-            SELECT 1 FROM solis_bms_telemetry
+            SELECT 1 FROM ${bmsReadSource} AS solis_bms_telemetry
             WHERE station_id = $3 AND inverter_sn = $1
           ))
           AND time_str ~ '^([01][0-9]|2[0-3]):[0-5][0-9](:[0-5][0-9])?$'

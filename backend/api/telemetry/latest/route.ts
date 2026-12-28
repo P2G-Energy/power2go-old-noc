@@ -47,19 +47,6 @@ export async function GET(request: NextRequest) {
       telemetry.load_power_kw = 0;
       telemetry.battery_direction = "Idle";
       telemetry.is_stale = true;
-      if (telemetry.summary && typeof telemetry.summary === "object") {
-        telemetry.summary = {
-          ...telemetry.summary,
-          solar: { ...(telemetry.summary.solar || {}), activePowerKw: 0 },
-          load: { ...(telemetry.summary.load || {}), totalPowerKw: 0 },
-          grid: { ...(telemetry.summary.grid || {}), activePowerKw: 0 },
-          battery: {
-            ...(telemetry.summary.battery || {}),
-            powerKw: 0,
-            direction: "Idle",
-          },
-        };
-      }
     } else if (
       Number(telemetry.solar_power_kw || 0) === 0 &&
       Number(telemetry.load_power_kw || 0) === 0 &&
@@ -81,20 +68,6 @@ export async function GET(request: NextRequest) {
       telemetry.battery_soc = soc;
       telemetry.battery_direction = dir;
 
-      if (telemetry.summary && typeof telemetry.summary === "object") {
-        telemetry.summary = {
-          ...telemetry.summary,
-          solar: { ...(telemetry.summary.solar || {}), activePowerKw: pv },
-          load: { ...(telemetry.summary.load || {}), totalPowerKw: load },
-          grid: { ...(telemetry.summary.grid || {}), activePowerKw: grid },
-          battery: {
-            ...(telemetry.summary.battery || {}),
-            powerKw: bat,
-            socPercent: soc,
-            direction: dir,
-          },
-        };
-      }
     }
 
     return NextResponse.json(

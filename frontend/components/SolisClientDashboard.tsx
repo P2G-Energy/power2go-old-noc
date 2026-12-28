@@ -1545,7 +1545,7 @@ export default function SolisClientDashboard({
 
   const liveBatterySoc = telemetry && telemetry.battery_soc !== undefined && telemetry.battery_soc !== null && Number(telemetry.battery_soc) > 0
     ? Number(telemetry.battery_soc)
-    : (curveSoc !== null && curveSoc > 0 ? curveSoc : (Number((telemetry as any)?.raw_data?.batteryPercent || 0) || 100));
+    : (curveSoc !== null && curveSoc > 0 ? curveSoc : 100);
 
   const liveBatteryValue = Number(telemetry?.battery_power_kw);
   const liveBatteryKw = Number.isFinite(liveBatteryValue) && liveBatteryValue !== 0
@@ -1557,28 +1557,14 @@ export default function SolisClientDashboard({
     : (liveBatteryKw > 0.05 ? "Charging" : liveBatteryKw < -0.05 ? "Discharging" : "Idle");
 
   // Live grid power: ensure negative psum (import) or curveGrid is respected and not masked to 0
-  const rawPsum = (telemetry as any)?.raw_data?.psum !== undefined ? Number((telemetry as any).raw_data.psum) : null;
-  const rawPsumV2 = (telemetry as any)?.raw_data?.psumV2 !== undefined ? Number((telemetry as any).raw_data.psumV2) : null;
   const liveGridKw = telemetry && telemetry.grid_power_kw !== undefined && telemetry.grid_power_kw !== null && Number(telemetry.grid_power_kw) !== 0
     ? Number(telemetry.grid_power_kw)
-    : (curveGrid !== null && curveGrid !== 0 ? curveGrid : (rawPsum !== null && rawPsum !== 0 ? rawPsum : (rawPsumV2 !== null && rawPsumV2 !== 0 ? rawPsumV2 : 0)));
+    : (curveGrid !== null && curveGrid !== 0 ? curveGrid : 0);
 
   // Live daily yield, charge, and discharge (synchronized with plant overview & real-time telemetry)
-  const rawData = (telemetry as any)?.raw_data;
-  const rawDayEnergy = Number(rawData?.dayEnergy ?? rawData?.doubleAmmeterStorageDayEnergy ?? 0);
-  const liveDailyYield = isViewingToday && rawDayEnergy > 0
-    ? rawDayEnergy
-    : Number(totals.pv || 0);
-
-  const liveDailyCharge = isViewingToday && rawData?.batteryTodayChargeEnergy !== undefined && rawData?.batteryTodayChargeEnergy !== null
-    ? Number(rawData.batteryTodayChargeEnergy)
-    : Number(totals.charge || 0);
-
-  const liveDailyDischarge = isViewingToday && rawData?.batteryTodayDischargeEnergy !== undefined && rawData?.batteryTodayDischargeEnergy !== null
-    ? Number(rawData.batteryTodayDischargeEnergy)
-    : (isViewingToday && rawData?.batteryDischargeEnergy !== undefined && rawData?.batteryDischargeEnergy !== null
-      ? Number(rawData.batteryDischargeEnergy)
-      : Number(totals.discharge || 0));
+  const liveDailyYield = Number(totals.pv || 0);
+  const liveDailyCharge = Number(totals.charge || 0);
+  const liveDailyDischarge = Number(totals.discharge || 0);
 
   const subnavItems = ["Overview", "Layout", "Info", "Device", "Alarm", "Alert"];
 

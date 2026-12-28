@@ -346,7 +346,7 @@ export async function GET(req: NextRequest) {
         AVG(avg_temp_c)::float AS avg_temp_c,
         (array_agg(min_temp_location ORDER BY min_temp_c ASC NULLS LAST, recorded_at DESC))[1] AS min_temp_location,
         (array_agg(max_temp_location ORDER BY max_temp_c DESC NULLS LAST, recorded_at DESC))[1] AS max_temp_location
-      FROM solis_bms_telemetry
+      FROM solis_bms_cell_temperature_10m
       WHERE station_id = $1 AND recorded_at::date <= $2::date
         AND battery_sn IS NOT NULL AND battery_sn <> ''
         AND (min_temp_c IS NOT NULL OR max_temp_c IS NOT NULL OR avg_temp_c IS NOT NULL)
