@@ -93,7 +93,7 @@ export default function CalculatorPage() {
     const location = customLocation ? { lat: latitude, lon: longitude, fallback: 1500 } : cities[city];
     let cancelled = false;
     setPvLoading(true);
-    fetch(`/api/solar/pvgis?lat=${location.lat}&lon=${location.lon}`)
+    fetch(`/api/solar/pvgis?lat=${location.lat}&lon=${location.lon}${customLocation ? "" : `&city=${encodeURIComponent(city)}`}`)
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error("PVGIS unavailable"))))
       .then((data) => {
         if (!cancelled && Number(data.annual) > 0) {
