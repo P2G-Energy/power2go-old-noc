@@ -115,7 +115,7 @@ export default function CalculatorPage() {
 
   const result = useMemo<CalcResult>(() => {
     const annualDemand = Math.max(0, monthlyUnits) * 12;
-    const yieldPerKwp = pvYield * ((100 - losses) / 86) * (layout === "south-10" ? 0.93 : layout === "east-west" ? 0.95 : 1);
+    const yieldPerKwp = pvYield * 0.95 * ((100 - losses) / 86) * (layout === "south-10" ? 0.93 : layout === "east-west" ? 0.95 : 1);
     const kwp = sizingMode === "kw"
       ? Math.max(0.645, Math.ceil(knownKw / 0.645) * 0.645)
       : Math.max(0.645, Math.ceil(((annualDemand * coverage / 100) / yieldPerKwp) / 0.645) * 0.645);
