@@ -131,7 +131,7 @@ export default function CalculatorPage() {
     const panelCost = kwp * 41200;
     const structure = kwp * 22000;
     const inverter = kwp * (systemType === "hybrid" ? 33300 : 20000);
-    const balance = kwp * 21900 + 50000;
+    const balance = kwp * 14000 + 50000;
     const batteryCost = systemType === "hybrid" ? battery * 50000 : 0;
     const cost = panelCost + structure + inverter + balance + batteryCost;
     const saving = used * rate + exported * buyback;
@@ -150,7 +150,7 @@ export default function CalculatorPage() {
   const panelCost = result.kwp * 41200;
   const structure = result.kwp * 22000;
   const inverter = result.kwp * (systemType === "hybrid" ? 33300 : 20000);
-  const installBalance = result.kwp * 21900;
+  const installBalance = result.kwp * 14000;
   const batteryCost = systemType === "hybrid" ? battery * 50000 : 0;
   const onGridTotal = panelCost + structure + result.kwp * 20000 + installBalance + 50000;
   const hybridTotal = panelCost + structure + result.kwp * 33300 + installBalance + 50000 + battery * 50000;
@@ -272,7 +272,7 @@ export default function CalculatorPage() {
                   <h2 className="mb-3 text-sm font-bold text-[#172037]">3. System</h2>
                   <div className="grid grid-cols-2 gap-1.5">
                     {([["on-grid", "On-grid"], ["hybrid", "Hybrid + battery"]] as const).map(([v, label]) => (
-                      <button key={v} type="button" onClick={() => setSystemType(v)} className={`rounded-lg border px-2 py-1.5 text-xs font-semibold ${systemType === v ? "border-[#172037] bg-[#172037] text-white" : "border-slate-200 text-slate-600"}`}>{label}</button>
+                      <button key={v} type="button" onClick={() => { setSystemType(v); setSelfUse(v === "hybrid" ? 80 : 50); }} className={`rounded-lg border px-2 py-1.5 text-xs font-semibold ${systemType === v ? "border-[#172037] bg-[#172037] text-white" : "border-slate-200 text-slate-600"}`}>{label}</button>
                     ))}
                   </div>
                   {systemType === "hybrid" && (
