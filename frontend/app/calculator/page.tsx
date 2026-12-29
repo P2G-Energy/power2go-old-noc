@@ -410,22 +410,22 @@ export default function CalculatorPage() {
 
                 {/* Monthly Energy: Stacked Chart + Table */}
                 <section className="rounded-xl border border-slate-200 bg-white p-5">
-                  <h2 className="mb-3 font-serif text-lg font-bold">{segment === "utility" ? "Monthly energy (GWh)" : "Monthly energy (kWh = units)"}</h2>
+                  <h2 className="mb-3 font-serif text-lg font-bold">{segment === "utility" ? "Monthly energy (MWh)" : "Monthly energy (kWh = units)"}</h2>
                   <EnergyChart result={result} selfUse={selfUse} />
                   <div className="mt-4 overflow-x-auto">
                     {segment === "utility" ? (
                       <table className="w-full min-w-[540px] text-sm">
-                        <thead><tr className="border-b text-left text-slate-500"><th className="py-2">Month</th><th>Energy (GWh)</th><th>Capacity factor (%)</th><th>Revenue at tested tariff (USD m)</th></tr></thead>
+                        <thead><tr className="border-b text-left text-slate-500"><th className="py-2">Month</th><th>Energy (MWh)</th><th>Capacity factor (AC)</th><th>Revenue at {utilityTariffCents.toFixed(2)} ¢ (USD &apos;000)</th></tr></thead>
                         <tbody>
                           {monthly.map((row) => {
-                            const gwh = row.generated / 1e6;
+                            const mwh = row.generated / 1000;
                             const cf = (row.generated / (utilityMw * 1000 * 730)) * 100;
-                            const revM = (row.generated * (utilityTariffCents / 100)) / 1e6;
+                            const revK = (row.generated * (utilityTariffCents / 100)) / 1000;
                             return (
-                              <tr key={row.month} className="border-b border-slate-100"><td className="py-1.5">{row.month}</td><td>{gwh.toFixed(2)}</td><td>{cf.toFixed(1)}%</td><td>{revM.toFixed(2)}</td></tr>
+                              <tr key={row.month} className="border-b border-slate-100"><td className="py-1.5">{row.month}</td><td>{number(mwh)}</td><td>{cf.toFixed(1)}%</td><td>{number(revK)}</td></tr>
                             );
                           })}
-                          <tr className="font-bold"><td className="py-2">Year</td><td>{(result.annualGeneration / 1e6).toFixed(1)}</td><td>{((result.annualGeneration / (utilityMw * 1000 * 8760)) * 100).toFixed(1)}%</td><td>{((result.annualGeneration * (utilityTariffCents / 100)) / 1e6).toFixed(2)}</td></tr>
+                          <tr className="font-bold"><td className="py-2">Year</td><td>{number(result.annualGeneration / 1000)}</td><td>{((result.annualGeneration / (utilityMw * 1000 * 8760)) * 100).toFixed(1)}%</td><td>{number((result.annualGeneration * (utilityTariffCents / 100)) / 1000)}</td></tr>
                         </tbody>
                       </table>
                     ) : (
