@@ -90,6 +90,9 @@ export default function CalculatorPage() {
   const [layout, setLayout] = useState("south-optimal");
   const [ciTariff, setCiTariff] = useState("b2");
   const [sanctionedLoad, setSanctionedLoad] = useState(250);
+  const [utilityMw, setUtilityMw] = useState(50);
+  const [utilityTracking, setUtilityTracking] = useState<"fixed" | "tracker">("fixed");
+  const [utilityTariffCents, setUtilityTariffCents] = useState(3.8);
 
   const handleSegmentChange = (next: "home" | "commercial" | "utility") => {
     setSegment(next);
@@ -104,9 +107,11 @@ export default function CalculatorPage() {
       setRate(22.83);
       setSelfUse(85);
     } else {
-      setSizingMode("kw");
-      setKnownKw(65000);
-      setRate(13.56); // ~4.91 US cents/kWh * 276.17
+      setCity("Bahawalpur");
+      setUtilityMw(50);
+      setUtilityTracking("fixed");
+      setUtilityTariffCents(3.8);
+      setRate(3.8 * 2.7617);
       setSelfUse(100);
     }
   };
@@ -145,8 +150,14 @@ export default function CalculatorPage() {
     const panels = sizingMode === "kw"
       ? Math.max(1, Math.round(knownKw / 0.645))
       : Math.max(1, Math.ceil(((annualDemand * coverage / 100) / yieldPerKwp) / 0.645));
-    const kwp = panels * 0.645;
-    const annualGeneration = kwp * yieldPerKwp * (segment === "commercial" ? 0.99 : 1);
+    const kwp = segment === "utility"
+      ? utilityMw * 1000 * 1.3
+      : sizingMode === "kw"
+        ? panels * 0.645
+        : panels * 0.645;
+    const utilityPanels = segment === "utility" ? Math.round(kwp / 0.645) : panels;
+    const trackingMult = segment === "utility" && utilityTracking === "tracker" ? 1.15 : 1;
+    const annualGeneration = kwp * yieldPerKwp * trackingMult * (segment === "commercial" || segment === "utility" ? 0.99 : 1);
     const used = annualGeneration * (selfUse / 100);
     const exported = annualGeneration - used;
     const panelCost = kwp * 41200;
@@ -158,12 +169,12 @@ export default function CalculatorPage() {
     const cost = segment === "commercial"
       ? kwp * 90000
       : segment === "utility"
-        ? kwp * 600 * 276.17
+        ? kwp * (utilityTracking === "tracker" ? 650 : 600) * 276.17
         : panelCost + structure + inverter + balance + batteryCost;
-    const omCost = segment === "commercial" ? cost * 0.016 : 0;
+    const omCost = segment === "commercial" ? cost * 0.016 : segment === "utility" ? kwp * (utilityTracking === "tracker" ? 12 : 10.95) * 276.17 : 0;
     const saving = Math.max(0, used * rate + exported * buyback - omCost);
-    return { kwp, panels, annualGeneration, used, exported, cost, saving, payback: saving > 0 ? cost / saving : 0 };
-  }, [monthlyUnits, systemType, selfUse, rate, buyback, battery, pvYield, sizingMode, knownKw, coverage, losses, layout, segment]);
+    return { kwp, panels: utilityPanels, annualGeneration, used, exported, cost, saving, payback: saving > 0 ? cost / saving : 0 };
+  }, [monthlyUnits, systemType, selfUse, rate, buyback, battery, pvYield, sizingMode, knownKw, coverage, losses, layout, segment, utilityMw, utilityTracking]);
 
   const totalSeason = seasonality.reduce((a, b) => a + b, 0);
   const ratio = selfUse / 100;
@@ -292,11 +303,29 @@ export default function CalculatorPage() {
                 </div>
 
                 <div className="rounded-xl border border-[#e7e2d9] bg-white p-4">
-                  <h2 className="mb-3 text-sm font-bold text-[#172037]">2. Your electricity</h2>
-                  <div className="mb-3 grid grid-cols-2 gap-1.5">
-                    <button type="button" onClick={() => setSizingMode("units")} className={`rounded-lg border px-2 py-1.5 text-xs font-semibold ${sizingMode === "units" ? "border-[#172037] bg-[#172037] text-white" : "border-slate-200"}`}>Monthly units</button>
-                    <button type="button" onClick={() => setSizingMode("kw")} className={`rounded-lg border px-2 py-1.5 text-xs font-semibold ${sizingMode === "kw" ? "border-[#172037] bg-[#172037] text-white" : "border-slate-200"}`}>Known size</button>
-                  </div>
+                  <h2 className="mb-3 text-sm font-bold text-[#172037]">{segment === "utility" ? "2. Plant" : "2. Your electricity"}</h2>
+                  {segment === "utility" ? (
+                    <div className="space-y-3">
+                      <label className="block text-xs font-medium text-slate-600">
+                        Plant capacity (MWac)
+                        <input type="number" min="1" value={utilityMw} onChange={(e) => setUtilityMw(Math.max(1, Number(e.target.value)))} className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm" />
+                      </label>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        {([["fixed", "Fixed tilt"], ["tracker", "Single-axis tracker"]] as const).map(([v, label]) => (
+                          <button key={v} type="button" onClick={() => setUtilityTracking(v)} className={`rounded-lg border px-2 py-1.5 text-xs font-semibold ${utilityTracking === v ? "border-[#172037] bg-[#172037] text-white" : "border-slate-200 text-slate-600"}`}>{label}</button>
+                        ))}
+                      </div>
+                      <label className="block text-xs font-medium text-slate-600">
+                        Grid / tested tariff (US cents/unit)
+                        <input type="number" step="0.1" min="0.5" value={utilityTariffCents} onChange={(e) => setUtilityTariffCents(Number(e.target.value))} className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm" />
+                      </label>
+                    </div>
+                  ) : (
+                    <>
+                      <div className="mb-3 grid grid-cols-2 gap-1.5">
+                        <button type="button" onClick={() => setSizingMode("units")} className={`rounded-lg border px-2 py-1.5 text-xs font-semibold ${sizingMode === "units" ? "border-[#172037] bg-[#172037] text-white" : "border-slate-200"}`}>Monthly units</button>
+                        <button type="button" onClick={() => setSizingMode("kw")} className={`rounded-lg border px-2 py-1.5 text-xs font-semibold ${sizingMode === "kw" ? "border-[#172037] bg-[#172037] text-white" : "border-slate-200"}`}>Known size</button>
+                      </div>
                   {sizingMode === "kw" ? (
                     <label className="block text-xs font-medium text-slate-600">System size (kWp)<input type="number" min="0.645" step="0.645" value={knownKw} onChange={(e) => setKnownKw(Number(e.target.value))} className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm" /></label>
                   ) : (
@@ -328,6 +357,8 @@ export default function CalculatorPage() {
                       </label>
                     </div>
                   )}
+                    </>
+                  )}
                 </div>
 
                 <div className="rounded-xl border border-[#e7e2d9] bg-white p-4">
@@ -358,12 +389,17 @@ export default function CalculatorPage() {
               <div className="space-y-5">
                 {/* 4 KPI Cards */}
                 <div className="grid grid-cols-2 border-t border-[#172037] bg-white px-4">
-                  {[
+                  {(segment === "utility" ? [
+                      [`${(result.kwp / 1000).toFixed(1)} MWp`, "Plant size", `${utilityMw} MWac at DC/AC 1.3, ${number(result.panels)} panels`],
+                      [`${(result.annualGeneration / 1e6).toFixed(1)} GWh`, "Energy per year", `capacity factor ${((result.annualGeneration / (utilityMw * 1000 * 8760)) * 100).toFixed(1)}%, ${Math.round(pvYield * 0.95)} per kWp before ageing`],
+                      [`USD ${(result.cost / (276.17 * 1e6)).toFixed(1)} m`, "Capital cost", `Rs ${number(result.cost / 1e7)} cr (${utilityTracking === "tracker" ? "USD 650/kW" : "USD 600/kW"})`],
+                      [`${((result.cost / 276.17 * 0.11017 + result.kwp * (utilityTracking === "tracker" ? 12 : 10.95)) / (result.annualGeneration * 0.954) * 100).toFixed(2)} ¢`, "LCOE", `Rs ${(((result.cost / 276.17 * 0.11017 + result.kwp * (utilityTracking === "tracker" ? 12 : 10.95)) / (result.annualGeneration * 0.954)) * 276.17).toFixed(2)} per unit at 10% WACC`],
+                    ] : [
                     [`${segment === "commercial" ? result.kwp.toFixed(1) : result.kwp.toFixed(2)} kWp`, segment === "commercial" ? "Plant size" : "System size", segment === "commercial" ? `${result.panels} × 645 W panels, about ${Math.round(result.kwp / 1.25)} kWac of inverters` : `${result.panels} panels, ${inverterKw} kW inverter`],
                     [number(result.annualGeneration), "Units per year", `about ${number(result.annualGeneration / 12)} a month, ${Math.round(pvYield * 0.95)} per kWp${segment === "commercial" ? " before ageing" : ""}`],
                     [money(result.cost), "Tentative cost", `range ${money(segment === "commercial" ? result.kwp * 78000 : result.cost * 0.92)} to ${money(segment === "commercial" ? result.kwp * 110000 : result.cost * 1.13)}`],
                     [`${result.payback.toFixed(1)} yrs`, "Simple payback", `range ${((segment === "commercial" ? result.kwp * 78000 : result.cost * 0.92) / result.saving).toFixed(1)} to ${((segment === "commercial" ? result.kwp * 110000 : result.cost * 1.13) / result.saving).toFixed(1)} years`],
-                  ].map(([v, l, sub]) => (
+                  ]).map(([v, l, sub]) => (
                     <div key={l} className="border-b border-[#e9e5dc] py-3 pr-3">
                       <p className="font-serif text-2xl font-bold text-[#f47b16]">{v}</p>
                       <p className="text-sm font-bold">{l}</p>
