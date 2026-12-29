@@ -3,11 +3,14 @@
 import { useEffect, useMemo, useState } from "react";
 import SolisSidebar from "@/components/SolisSidebar";
 import SolisTopNav from "@/components/SolisTopNav";
-import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Bar, BarChart, CartesianGrid, Legend, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { jsPDF } from "jspdf";
 import autoTable from "jspdf-autotable";
 
 const cities: Record<string, { lat: number; lon: number; fallback: number }> = {"Abbottabad":{"lat":34.15,"lon":73.21,"fallback":1608},"Bahawalpur":{"lat":29.4,"lon":71.68,"fallback":1717},"Chitral":{"lat":35.85,"lon":71.79,"fallback":1738},"Dera Ghazi Khan":{"lat":30.05,"lon":70.63,"fallback":1676},"Dera Ismail Khan":{"lat":31.83,"lon":70.9,"fallback":1629},"Faisalabad":{"lat":31.42,"lon":73.08,"fallback":1641},"Gilgit":{"lat":35.92,"lon":74.31,"fallback":1775},"Gujranwala":{"lat":32.16,"lon":74.19,"fallback":1597},"Gujrat":{"lat":32.57,"lon":74.08,"fallback":1583},"Gwadar":{"lat":25.13,"lon":62.32,"fallback":1781},"Hyderabad":{"lat":25.4,"lon":68.37,"fallback":1731},"Islamabad":{"lat":33.68,"lon":73.05,"fallback":1598},"Jhang":{"lat":31.27,"lon":72.32,"fallback":1647},"Jhelum":{"lat":32.93,"lon":73.73,"fallback":1591},"Karachi":{"lat":24.86,"lon":67.01,"fallback":1719},"Kasur":{"lat":31.12,"lon":74.45,"fallback":1626},"Kohat":{"lat":33.59,"lon":71.44,"fallback":1597},"Lahore":{"lat":31.55,"lon":74.34,"fallback":1607},"Larkana":{"lat":27.56,"lon":68.21,"fallback":1711},"Mardan":{"lat":34.2,"lon":72.04,"fallback":1596},"Mianwali":{"lat":32.58,"lon":71.54,"fallback":1617},"Mingora (Swat)":{"lat":34.77,"lon":72.36,"fallback":1571},"Mirpur Khas":{"lat":25.53,"lon":69.01,"fallback":1720},"Multan":{"lat":30.2,"lon":71.47,"fallback":1684},"Muzaffarabad":{"lat":34.37,"lon":73.47,"fallback":1565},"Nawabshah":{"lat":26.24,"lon":68.41,"fallback":1739},"Okara":{"lat":30.81,"lon":73.45,"fallback":1648},"Peshawar":{"lat":34.01,"lon":71.58,"fallback":1581},"Quetta":{"lat":30.18,"lon":67,"fallback":1846},"Rahim Yar Khan":{"lat":28.42,"lon":70.3,"fallback":1742},"Rawalpindi":{"lat":33.6,"lon":73.04,"fallback":1601},"Sahiwal":{"lat":30.67,"lon":73.11,"fallback":1661},"Sargodha":{"lat":32.08,"lon":72.67,"fallback":1614},"Sheikhupura":{"lat":31.71,"lon":73.98,"fallback":1619},"Sialkot":{"lat":32.49,"lon":74.53,"fallback":1584},"Skardu":{"lat":35.3,"lon":75.63,"fallback":1895},"Sukkur":{"lat":27.71,"lon":68.85,"fallback":1716},"Turbat":{"lat":26,"lon":63.04,"fallback":1785}};
+
+const INV_SIZES = [3, 4, 5, 6, 8, 10, 12, 15, 20, 25, 30, 40, 50, 60, 80, 100, 125, 150, 200, 250];
+const pickInverterKw = (kwp: number) => INV_SIZES.find((s) => s >= kwp / 1.25) ?? Math.ceil(kwp);
 
 const money = (value: number) => `Rs ${(value / 100000).toFixed(2)} lakh`;
 const number = (value: number) => Math.round(value).toLocaleString("en-PK");
@@ -116,17 +119,18 @@ export default function CalculatorPage() {
   const result = useMemo<CalcResult>(() => {
     const annualDemand = Math.max(0, monthlyUnits) * 12;
     const yieldPerKwp = pvYield * 0.95 * ((100 - losses) / 86) * (layout === "south-10" ? 0.93 : layout === "east-west" ? 0.95 : 1);
-    const kwp = sizingMode === "kw"
-      ? Math.max(0.645, Math.ceil(knownKw / 0.645) * 0.645)
-      : Math.max(0.645, Math.ceil(((annualDemand * coverage / 100) / yieldPerKwp) / 0.645) * 0.645);
-    const panels = Math.ceil(kwp / 0.645);
+    const panels = sizingMode === "kw"
+      ? Math.max(1, Math.round(knownKw / 0.645))
+      : Math.max(1, Math.ceil(((annualDemand * coverage / 100) / yieldPerKwp) / 0.645));
+    const kwp = panels * 0.645;
     const annualGeneration = kwp * yieldPerKwp;
     const used = annualGeneration * (selfUse / 100);
     const exported = annualGeneration - used;
     const panelCost = kwp * 41200;
     const structure = kwp * 22000;
-    const inverter = kwp * (systemType === "hybrid" ? 33300 : 20000);
-    const balance = kwp * 14000 + 50000;
+    const inverterKw = pickInverterKw(kwp);
+    const inverter = inverterKw * (systemType === "hybrid" ? 33300 : 20000);
+    const balance = kwp * 21900 + 50000;
     const batteryCost = systemType === "hybrid" ? battery * 50000 : 0;
     const cost = panelCost + structure + inverter + balance + batteryCost;
     const saving = used * rate + exported * buyback;
@@ -144,13 +148,14 @@ export default function CalculatorPage() {
 
   const panelCost = result.kwp * 41200;
   const structure = result.kwp * 22000;
-  const inverter = result.kwp * (systemType === "hybrid" ? 33300 : 20000);
-  const installBalance = result.kwp * 14000;
+  const inverterKw = pickInverterKw(result.kwp);
+  const inverter = inverterKw * (systemType === "hybrid" ? 33300 : 20000);
+  const installBalance = result.kwp * 21900;
   const batteryCost = systemType === "hybrid" ? battery * 50000 : 0;
-  const onGridTotal = panelCost + structure + result.kwp * 20000 + installBalance + 50000;
-  const hybridTotal = panelCost + structure + result.kwp * 33300 + installBalance + 50000 + battery * 50000;
+  const onGridTotal = panelCost + structure + inverterKw * 20000 + installBalance + 50000;
+  const hybridTotal = panelCost + structure + inverterKw * 33300 + installBalance + 50000 + battery * 50000;
   const costs = [
-    [`Solar panels (${result.panels} x 645 W)`, panelCost * 0.92, panelCost, panelCost * 1.21, "#172037"],
+    [`Solar panels (${result.panels} x 645 W)`, result.kwp * 38000, panelCost, result.kwp * 50000, "#172037"],
     ["Elevated structure", structure, structure, structure, "#334155"],
     [`${systemType === "hybrid" ? "Hybrid" : "On-grid"} inverter`, inverter * 0.7, inverter, inverter * 1.3, "#f47b16"],
     ...(systemType === "hybrid" ? [[`Lithium battery (${battery} kWh)`, batteryCost * 0.9, batteryCost, batteryCost * 1.1, "#0ea5e9"] as const] : []),
@@ -159,8 +164,8 @@ export default function CalculatorPage() {
   ] as const;
 
   const cash = Array.from({ length: 26 }, (_, year) => {
-    const saving = year === 0 ? 0 : result.saving * Math.pow(0.996, year - 1);
-    const replacement = year === 12 ? result.kwp * 14000 : 0;
+    const saving = year === 0 ? 0 : result.saving * 0.99 * Math.pow(0.996, year - 1);
+    const replacement = year === 12 ? inverterKw * 14000 : 0;
     const net = year === 0 ? -result.cost : saving - replacement;
     return { year, saving, replacement, net, cumulative: 0 };
   });
@@ -172,20 +177,26 @@ export default function CalculatorPage() {
   const maxCum = Math.max(result.cost, ...cash.map((c) => Math.abs(c.cumulative)));
   const waText = encodeURIComponent(`Hello Power2Go, I used the solar calculator: ${city}, ${result.kwp.toFixed(2)} kWp ${systemType}, about ${Math.round(result.annualGeneration)} units/year, tentative ${money(result.cost)}. Please advise.`);
 
+  const boqScale = result.kwp / 6.45;
+  const boqCablesHalf = (35000 * boqScale) / 2;
+  const boqDcProt = 28000 * boqScale * 0.55;
+  const boqAcProt = 28000 * boqScale * 0.45;
+  const boqConsumables = 18000 * boqScale;
+  const boqInstall = 60000 * boqScale;
   const boqRows = [
-    ["1", "PV modules", `Tier-1 bifacial, 645 W (e.g. LONGi / Jinko / Canadian)`, `${result.panels} Nos`, panelCost],
-    ["2", "Mounting structure", "Elevated galvanised steel structure (10–12 ft)", `${result.kwp.toFixed(2)} kWp`, structure],
-    ["3", "Inverter", `${systemType === "hybrid" ? "Hybrid" : "On-grid"} ${Math.ceil(result.kwp)} kW inverter`, "1 Nos", inverter],
-    ...(systemType === "hybrid" ? [["3b", "Lithium battery", `LiFePO4 ${battery} kWh battery bank`, "1 Nos", batteryCost]] : []),
-    ["4", "DC cable", "4 mm² / 6 mm² XLPO twin-core solar DC cable", "1 lot", installBalance * 0.22],
-    ["5", "AC cable", "4-core armoured / PVC copper AC cable", "1 lot", installBalance * 0.18],
-    ["6", "DC protection", "600 V DC isolator + Type 2 DC SPD + fuses", "1 lot", installBalance * 0.14],
-    ["7", "AC protection", "AC breaker, Type 2 AC SPD & distribution box", "1 lot", installBalance * 0.14],
-    ["8", "Conduits & accessories", "HDPE / uPVC conduits, MC4 connectors, lugs", "1 lot", installBalance * 0.12],
-    ["9", "Earthing", "Copper-clad earth rods, chemical pit & GI strip", "1 job", 30000],
-    ["10", "Transport & handling", "Delivery, crane/labour unloading at site", "1 job", 20000],
-    ["11", "Installation & commissioning", "Design, mechanical/electrical labour & testing", "1 job", installBalance * 0.20],
-    ["12", "Net metering", "Bidirectional DISCO meter & green-meter file", "1 job", 0],
+    ["1", "PV modules", "Tier-1 bifacial, e.g. LONGi LR7-72HVH-645M, 645 W", `${result.panels}`, "Nos", "Rs 26,574", panelCost],
+    ["2", "Mounting structure", "Elevated steel structure, galvanised or red-oxide painted", result.kwp.toFixed(2), "kWp", "Rs 22/W", structure],
+    ["3", `${systemType === "hybrid" ? "Hybrid" : "On-grid"} inverter`, `${inverterKw} kW ${inverterKw <= 5 ? "single-phase" : "three-phase"}, 2 MPPT`, "1", "Nos", `Rs ${number(systemType === "hybrid" ? 33300 : 20000)}/kW`, inverter],
+    ...(systemType === "hybrid" ? [["3b", "Lithium battery", `LiFePO4 ${battery} kWh battery bank`, `${battery}`, "kWh", "Rs 50,000/kWh", batteryCost]] : []),
+    ["4", "DC cable", "4 mm² tinned-copper PV cable (H1Z2Z2-K type)", "1", "lot", "Rs 5,436/kWp", boqCablesHalf],
+    ["5", "AC cable", "4 mm² copper, 2-core, inverter to distribution board", "1", "lot", "with DC cable", boqCablesHalf],
+    ["6", "DC protection", "1 × DC isolator 600 V DC, 20 A; Type 2 DC SPD; MC4", "1", "lot", "Rs 4,349/kWp", boqDcProt],
+    ["7", "AC protection", "1 × 32 A 2-pole breaker; Type 2 AC, 275 V; metal DB box", "1", "lot", "with DC protection", boqAcProt],
+    ["8", "Consumables", "Rawal bolts, washers, cable ducts, conduit, cable ties", "1", "lot", "Rs 2,796/kWp", boqConsumables],
+    ["9", "Earthing", "Copper rod with earthing compound, bored, below 5 ohm", "1", "pit", "Rs 35,000", 35000],
+    ["10", "Installation and commissioning", "System design, installation, testing, commissioning & labour", "1", "job", "Rs 9,319/kWp", boqInstall],
+    ["11", "Transportation", "Delivery to site with loading and unloading", "1", "job", "Rs 15,000", 15000],
+    ["12", "Net metering", "Bidirectional meter and DISCO application", "1", "job", "by DISCO", 0],
   ];
 
   return (
@@ -292,8 +303,8 @@ export default function CalculatorPage() {
                 {/* 4 KPI Cards */}
                 <div className="grid grid-cols-2 border-t border-[#172037] bg-white px-4">
                   {[
-                    [`${result.kwp.toFixed(2)} kWp`, "System size", `${result.panels} panels, ${Math.ceil(result.kwp)} kW inverter`],
-                    [number(result.annualGeneration), "Units per year", `about ${number(result.annualGeneration / 12)} a month, ${Math.round(pvYield)} per kWp`],
+                    [`${result.kwp.toFixed(2)} kWp`, "System size", `${result.panels} panels, ${inverterKw} kW inverter`],
+                    [number(result.annualGeneration), "Units per year", `about ${number(result.annualGeneration / 12)} a month, ${Math.round(pvYield * 0.95)} per kWp`],
                     [money(result.cost), "Tentative cost", `range ${money(result.cost * 0.92)} to ${money(result.cost * 1.13)}`],
                     [`${result.payback.toFixed(1)} yrs`, "Simple payback", `range ${(result.payback * 0.92).toFixed(1)} to ${(result.payback * 1.13).toFixed(1)} years`],
                   ].map(([v, l, sub]) => (
@@ -333,7 +344,7 @@ export default function CalculatorPage() {
                         {costs.map((row) => (
                           <tr key={row[0]} className="border-b border-slate-100"><td className="py-2">{row[0]}</td><td>{number(row[1])}</td><td>{number(row[2])}</td><td>{number(row[3])}</td></tr>
                         ))}
-                        <tr className="font-bold"><td className="py-2">Total</td><td>{number(result.cost * 0.92)}</td><td>{number(result.cost)}</td><td>{number(result.cost * 1.13)}</td></tr>
+                        <tr className="font-bold"><td className="py-2">Total</td><td>{number(costs.reduce((s, r) => s + r[1], 0))}</td><td>{number(result.cost)}</td><td>{number(costs.reduce((s, r) => s + r[3], 0))}</td></tr>
                       </tbody>
                     </table>
                   </div>
@@ -349,7 +360,7 @@ export default function CalculatorPage() {
                   </div>
                   <h3 className="mt-5 mb-3 text-sm font-bold text-slate-700">Your monthly electricity cost, energy charge only (Rs)</h3>
                   <div className="space-y-2 text-xs">
-                    <div className="flex items-center gap-3"><span className="w-40 text-right">Without solar</span><div className="h-3.5 flex-1 rounded bg-[#172037]" style={{ maxWidth: "75%" }} /><b>Rs {number(result.saving / 12 + 8643)}</b></div>
+                    <div className="flex items-center gap-3"><span className="w-40 text-right">Without solar</span><div className="h-3.5 flex-1 rounded bg-[#172037]" style={{ maxWidth: "75%" }} /><b>Rs {number(monthlyUnits * rate)}</b></div>
                     <div className="flex items-center gap-3"><span className="w-40 text-right">With solar (first-year avg)</span><div className="h-3.5 flex-1 rounded bg-[#f47b16]" style={{ maxWidth: "28%" }} /><b>Rs {number(Math.max(0, 24972 - result.saving / 12))}</b></div>
                     <div className="flex items-center gap-3"><span className="w-40 text-right">Monthly saving</span><div className="h-3.5 flex-1 rounded bg-emerald-600" style={{ maxWidth: "48%" }} /><b>Rs {number(result.saving / 12)}</b></div>
                   </div>
@@ -373,18 +384,26 @@ export default function CalculatorPage() {
                 {/* 25-year Cash Flow: Chart above Table */}
                 <section className="rounded-xl border border-slate-200 bg-white p-5">
                   <h2 className="mb-3 font-serif text-lg font-bold">25-year cash flow (Rs, typical cost)</h2>
-                  <div className="flex h-48 items-end gap-1 border-b border-slate-300 px-2 pb-1">
-                    {cash.map((row) => (
-                      <div key={row.year} className={`flex-1 rounded-t ${row.cumulative < 0 ? "bg-[#172037]" : "bg-[#f47b16]"}`} style={{ height: `${Math.max(4, Math.min(100, (Math.abs(row.cumulative) / maxCum) * 100))}%` }} title={`Year ${row.year}: Rs ${number(row.cumulative)}`} />
-                    ))}
+                  <div className="h-64 w-full">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart data={cash.map((r) => ({ year: r.year, neg: r.cumulative < 0 ? Number((r.cumulative / 100000).toFixed(2)) : 0, pos: r.cumulative >= 0 ? Number((r.cumulative / 100000).toFixed(2)) : 0 }))} margin={{ top: 10, right: 12, left: 0, bottom: 0 }}>
+                        <CartesianGrid strokeDasharray="3 3" vertical={false} />
+                        <XAxis dataKey="year" tick={{ fontSize: 11 }} ticks={[0, 5, 10, 15, 20, 25]} />
+                        <YAxis tick={{ fontSize: 11 }} unit="L" />
+                        <Tooltip />
+                        <Legend />
+                        <ReferenceLine y={0} stroke="#334155" />
+                        <Bar dataKey="neg" name="Still paying back the cost" stackId="cf" fill="#172037" />
+                        <Bar dataKey="pos" name="Net gain after payback" stackId="cf" fill="#f47b16" />
+                      </BarChart>
+                    </ResponsiveContainer>
                   </div>
-                  <div className="mt-1 mb-4 flex justify-between text-[11px] text-slate-500"><span>0</span><span>5</span><span>10</span><span>15</span><span>20</span><span>25</span></div>
                   <div className="overflow-x-auto">
                     <table className="w-full min-w-[580px] text-sm">
                       <thead><tr className="border-b text-left text-slate-500"><th className="py-2">Year</th><th>Saving</th><th>Replacement</th><th>Net cash</th><th>Cumulative</th></tr></thead>
                       <tbody>
                         {cash.filter((r) => [0, 1, 5, 10, 12, 15, 20, 25].includes(r.year)).map((r) => (
-                          <tr key={r.year} className="border-b border-slate-100"><td className="py-1.5">{r.year}</td><td>{r.saving ? number(r.saving) : "-"}</td><td>{r.replacement ? number(r.replacement) : "-"}</td><td>{number(r.net)}</td><td>{number(r.cumulative)}</td></tr>
+                          <tr key={r.year} className="border-b border-slate-100"><td className="py-1.5">{r.year}</td><td>{r.saving ? number(r.saving) : "-"}</td><td>{r.year === 0 ? `${number(-result.cost)} (system)` : r.replacement ? `-${number(r.replacement)}` : "-"}</td><td>{number(r.net)}</td><td>{number(r.cumulative)}</td></tr>
                         ))}
                       </tbody>
                     </table>
@@ -394,13 +413,106 @@ export default function CalculatorPage() {
 
                 {/* System Design: Single-Line Diagram */}
                 <section className="rounded-xl border border-slate-200 bg-white p-5">
-                  <h2 className="mb-3 font-serif text-lg font-bold">System design: single-line diagram</h2>
-                  <div className="flex flex-wrap items-center justify-center gap-3 rounded-lg bg-slate-50 p-5 text-center text-xs">
-                    <span className="border-2 border-slate-400 bg-white px-4 py-3">PV array<br />{result.kwp.toFixed(2)} kWp</span><b>→</b>
-                    <span className="border border-slate-400 bg-white px-4 py-3">DC isolator<br />600 V DC</span><b>→</b>
-                    <span className="border-2 border-orange-400 bg-white px-4 py-3">{Math.ceil(result.kwp)} kW<br />inverter</span><b>→</b>
-                    <span className="border border-slate-400 bg-white px-4 py-3">AC breaker<br />distribution board</span><b>→</b>
-                    <span className="border border-slate-400 bg-white px-4 py-3">Bidirectional<br />DISCO meter</span>
+                  <h2 className="mb-1 font-serif text-lg font-bold">System design: single-line diagram</h2>
+                  <p className="mb-3 text-[11px] text-slate-500">Single-line diagram: {systemType === "hybrid" ? "hybrid" : "on-grid"} solar system. Simplified, not to scale. Symbols after IEC 60617.</p>
+                  <div className="overflow-x-auto rounded-lg border border-slate-100 bg-white p-3">
+                    <svg viewBox="0 0 880 220" className="w-full min-w-[680px]" role="img" aria-label="Single-line diagram">
+                      {/* Sun arrows */}
+                      <path d="M22 40 L38 56 M34 34 L50 50" stroke="#f47b16" strokeWidth="2" strokeLinecap="round" />
+                      <path d="M34 56 L38 56 L38 52 M46 50 L50 50 L50 46" stroke="#f47b16" strokeWidth="2" fill="none" />
+                      {/* PV Array */}
+                      <rect x="48" y="54" width="54" height="54" fill="#f1f5f9" stroke="#172037" strokeWidth="1.8" />
+                      <line x1="48" y1="108" x2="102" y2="54" stroke="#172037" strokeWidth="1.5" />
+                      <line x1="66" y1="54" x2="66" y2="108" stroke="#94a3b8" strokeWidth="0.8" />
+                      <line x1="84" y1="54" x2="84" y2="108" stroke="#94a3b8" strokeWidth="0.8" />
+                      <line x1="48" y1="72" x2="102" y2="72" stroke="#94a3b8" strokeWidth="0.8" />
+                      <line x1="48" y1="90" x2="102" y2="90" stroke="#94a3b8" strokeWidth="0.8" />
+                      <text x="75" y="125" textAnchor="middle" fontSize="11" fontWeight="700" fill="#172037">PV array {result.kwp.toFixed(2)} kWp</text>
+                      <text x="75" y="139" textAnchor="middle" fontSize="10" fill="#64748b">1 string × {result.panels} panels</text>
+
+                      {/* Line to DC Isolator */}
+                      <line x1="102" y1="81" x2="155" y2="81" stroke="#172037" strokeWidth="1.6" />
+                      <line x1="155" y1="81" x2="185" y2="69" stroke="#172037" strokeWidth="1.8" />
+                      <line x1="185" y1="81" x2="235" y2="81" stroke="#172037" strokeWidth="1.6" />
+                      <text x="170" y="56" textAnchor="middle" fontSize="11" fontWeight="700" fill="#172037">DC isolator</text>
+                      <text x="170" y="100" textAnchor="middle" fontSize="10" fill="#64748b">600 V DC, 20 A</text>
+
+                      {/* DC SPD */}
+                      <line x1="210" y1="81" x2="210" y2="104" stroke="#172037" strokeWidth="1.4" />
+                      <rect x="200" y="104" width="20" height="24" fill="#fff7ed" stroke="#172037" strokeWidth="1.4" />
+                      <path d="M212 108 L207 116 L212 116 L208 124" stroke="#f47b16" strokeWidth="1.5" fill="none" />
+                      <line x1="210" y1="128" x2="210" y2="138" stroke="#172037" strokeWidth="1.4" />
+                      <line x1="201" y1="138" x2="219" y2="138" stroke="#172037" strokeWidth="1.4" />
+                      <line x1="204" y1="142" x2="216" y2="142" stroke="#172037" strokeWidth="1.2" />
+                      <line x1="207" y1="146" x2="213" y2="146" stroke="#172037" strokeWidth="1" />
+                      <text x="210" y="159" textAnchor="middle" fontSize="9.5" fill="#64748b">DC SPD</text>
+
+                      {/* Inverter */}
+                      <rect x="235" y="54" width="58" height="54" fill="#ffffff" stroke="#172037" strokeWidth="1.8" />
+                      <line x1="235" y1="108" x2="293" y2="54" stroke="#172037" strokeWidth="1.5" />
+                      <text x="250" y="74" fontSize="14" fontWeight="700" fill="#172037">=</text>
+                      <text x="275" y="99" fontSize="15" fontWeight="700" fill="#172037">~</text>
+                      <text x="264" y="34" textAnchor="middle" fontSize="11" fontWeight="700" fill="#172037">{inverterKw} kW inverter</text>
+                      <text x="264" y="47" textAnchor="middle" fontSize="10" fill="#64748b">{inverterKw <= 5 ? "1-phase 230 V" : "3-phase 400 V"}</text>
+
+                      {/* Optional Hybrid Battery */}
+                      {systemType === "hybrid" && (
+                        <>
+                          <line x1="264" y1="108" x2="264" y2="138" stroke="#172037" strokeWidth="1.5" />
+                          <rect x="236" y="138" width="56" height="32" rx="3" fill="#f8fafc" stroke="#172037" strokeWidth="1.5" />
+                          <text x="264" y="153" textAnchor="middle" fontSize="10" fontWeight="700" fill="#172037">Battery</text>
+                          <text x="264" y="165" textAnchor="middle" fontSize="9.5" fill="#64748b">{battery} kWh</text>
+                        </>
+                      )}
+
+                      {/* Line to AC Breaker */}
+                      <line x1="293" y1="81" x2="345" y2="81" stroke="#172037" strokeWidth="1.6" />
+                      <line x1="345" y1="81" x2="375" y2="69" stroke="#172037" strokeWidth="1.8" />
+                      <path d="M372 76 L378 82 M378 76 L372 82" stroke="#172037" strokeWidth="1.4" />
+                      <line x1="375" y1="81" x2="435" y2="81" stroke="#172037" strokeWidth="1.6" />
+                      <text x="360" y="56" textAnchor="middle" fontSize="11" fontWeight="700" fill="#172037">AC breaker</text>
+                      <text x="360" y="100" textAnchor="middle" fontSize="10" fill="#64748b">{inverterKw <= 5 ? "32 A 2P" : "32 A 3P"}</text>
+
+                      {/* AC SPD */}
+                      <line x1="405" y1="81" x2="405" y2="104" stroke="#172037" strokeWidth="1.4" />
+                      <rect x="395" y="104" width="20" height="24" fill="#fff7ed" stroke="#172037" strokeWidth="1.4" />
+                      <path d="M407 108 L402 116 L407 116 L403 124" stroke="#f47b16" strokeWidth="1.5" fill="none" />
+                      <line x1="405" y1="128" x2="405" y2="138" stroke="#172037" strokeWidth="1.4" />
+                      <line x1="396" y1="138" x2="414" y2="138" stroke="#172037" strokeWidth="1.4" />
+                      <line x1="399" y1="142" x2="411" y2="142" stroke="#172037" strokeWidth="1.2" />
+                      <line x1="402" y1="146" x2="408" y2="146" stroke="#172037" strokeWidth="1" />
+                      <text x="405" y="159" textAnchor="middle" fontSize="9.5" fill="#64748b">AC SPD</text>
+
+                      {/* Distribution Board */}
+                      <rect x="435" y="58" width="66" height="46" fill="#ffffff" stroke="#172037" strokeWidth="1.8" />
+                      <line x1="445" y1="72" x2="491" y2="72" stroke="#94a3b8" strokeWidth="1.4" />
+                      <line x1="445" y1="81" x2="491" y2="81" stroke="#94a3b8" strokeWidth="1.4" />
+                      <line x1="445" y1="90" x2="491" y2="90" stroke="#94a3b8" strokeWidth="1.4" />
+                      <text x="468" y="48" textAnchor="middle" fontSize="11" fontWeight="700" fill="#172037">Distribution board</text>
+                      <line x1="468" y1="104" x2="468" y2="144" stroke="#172037" strokeWidth="1.6" />
+                      <path d="M463 137 L468 145 L473 137" fill="#172037" />
+                      <text x="468" y="159" textAnchor="middle" fontSize="10" fill="#64748b">Home loads</text>
+
+                      {/* Net Meter */}
+                      <line x1="501" y1="81" x2="575" y2="81" stroke="#172037" strokeWidth="1.6" />
+                      <circle cx="597" cy="81" r="22" fill="#ffffff" stroke="#172037" strokeWidth="1.8" />
+                      <text x="597" y="79" textAnchor="middle" fontSize="10.5" fontWeight="700" fill="#172037">kWh</text>
+                      <text x="597" y="92" textAnchor="middle" fontSize="11" fontWeight="700" fill="#f47b16">⇄</text>
+                      <text x="597" y="118" textAnchor="middle" fontSize="10" fill="#64748b">Net meter (DISCO)</text>
+
+                      {/* Main Switch */}
+                      <line x1="619" y1="81" x2="675" y2="81" stroke="#172037" strokeWidth="1.6" />
+                      <line x1="675" y1="81" x2="705" y2="69" stroke="#172037" strokeWidth="1.8" />
+                      <path d="M702 76 L708 82 M708 76 L702 82" stroke="#172037" strokeWidth="1.4" />
+                      <line x1="705" y1="81" x2="775" y2="81" stroke="#172037" strokeWidth="1.6" />
+                      <text x="690" y="56" textAnchor="middle" fontSize="11" fontWeight="700" fill="#172037">Main switch</text>
+                      <text x="690" y="100" textAnchor="middle" fontSize="10" fill="#64748b">DISCO side</text>
+
+                      {/* DISCO Grid Tower */}
+                      <path d="M782 108 L795 50 L808 108 M785 65 L805 65 M780 82 L810 82 M786 92 L804 72 M804 92 L786 72" stroke="#172037" strokeWidth="1.6" fill="none" />
+                      <text x="795" y="125" textAnchor="middle" fontSize="11" fontWeight="700" fill="#172037">DISCO grid</text>
+                      <text x="795" y="139" textAnchor="middle" fontSize="10" fill="#64748b">{inverterKw <= 5 ? "230 V, 50 Hz" : "400 V, 50 Hz"}</text>
+                    </svg>
                   </div>
                 </section>
 
@@ -411,12 +523,12 @@ export default function CalculatorPage() {
                     <table className="w-full text-sm">
                       <tbody>
                         {[
-                          ["Panel", "LONGi LR7-72HVH-645M (645 W)"],
-                          ["String", `1 string of ${result.panels} panels`],
-                          ["String voltage (max working)", "410 V (nominal MPPT)"],
-                          ["String voltage (max open-circuit)", "456 V (cold Voc)"],
-                          ["String current", "15.7 A (Imp)"],
-                          ["Inverter", `${Math.ceil(result.kwp)} kW ${systemType}`],
+                          ["Panel", "LONGi LR7-72HVH-645M (example 645 W module)"],
+                          ["Strings", `1 string of ${result.panels} panels (${result.panels} panels in total)`],
+                          ["String voltage, cold morning (Voc at -5 °C)", `${Math.round(result.panels * 57)} V (inverter limit 600 V)`],
+                          ["String voltage, hot noon (Vmp at 70 °C cell)", `${Math.round(result.panels * 39.25)} V (MPPT window 40-560 V)`],
+                          ["String current (Imp / Isc)", "14.51 A / 15.21 A per string, 1 string per MPPT"],
+                          ["Inverter", `${inverterKw} kW ${inverterKw <= 5 ? "single-phase" : "three-phase"} ${systemType === "hybrid" ? "hybrid" : "string"} inverter`],
                         ].map(([k, v]) => (
                           <tr key={k} className="border-b border-slate-100"><td className="py-2 text-slate-500">{k}</td><td className="py-2 font-medium text-right">{v}</td></tr>
                         ))}
@@ -424,16 +536,16 @@ export default function CalculatorPage() {
                     </table>
                   </section>
                   <section className="rounded-xl border border-slate-200 bg-white p-5">
-                    <h2 className="mb-3 font-serif text-lg font-bold">Protection and earthing</h2>
+                    <h2 className="mb-3 font-serif text-lg font-bold">Protection and metering</h2>
                     <table className="w-full text-sm">
                       <tbody>
                         {[
-                          ["DC isolation (at MPPTs)", "600 V DC isolator"],
-                          ["DC surge protection", "Type 2 DC SPD, 600 V"],
-                          ["AC breaker", "Sized to inverter max AC current"],
-                          ["AC surge protection", "Type 2 AC SPD"],
-                          ["Earthing", "Dedicated DC & AC earth pits"],
-                          ["Metering", "Bidirectional net meter (DISCO)"],
+                          ["DC isolator (per MPPT input)", "600 V DC, 20 A"],
+                          ["DC surge protection", "Type 2 DC, Ucpv ≥ 500 V"],
+                          ["AC breaker (per inverter)", `${inverterKw <= 5 ? "32 A, 2-pole" : "32 A, 3-pole"} (inverter output ~${(inverterKw * 4.34).toFixed(1)} A)`],
+                          ["AC surge protection", "Type 2 AC, 275 V (L-N)"],
+                          ["Earthing", "Frame, structure & inverter bonded to earth pit; IEC 62305"],
+                          ["Metering", "Bidirectional (net) meter installed by the DISCO"],
                         ].map(([k, v]) => (
                           <tr key={k} className="border-b border-slate-100"><td className="py-2 text-slate-500">{k}</td><td className="py-2 font-medium text-right">{v}</td></tr>
                         ))}
@@ -447,12 +559,12 @@ export default function CalculatorPage() {
                   <h2 className="mb-3 font-serif text-lg font-bold">Bill of quantities (tentative)</h2>
                   <div className="overflow-x-auto">
                     <table className="w-full min-w-[680px] text-sm">
-                      <thead><tr className="border-b text-left text-slate-500"><th className="py-2">#</th><th>Item</th><th>Specification</th><th>Qty</th><th className="text-right">Amount (Rs)</th></tr></thead>
+                      <thead><tr className="border-b text-left text-slate-500"><th className="py-2">#</th><th>Item</th><th>Specification</th><th>Qty</th><th>Unit</th><th>Rate</th><th className="text-right">Amount (Rs)</th></tr></thead>
                       <tbody>
-                        {boqRows.map(([idx, item, spec, qty, amt]) => (
-                          <tr key={idx as string} className="border-b border-slate-100"><td className="py-2">{idx}</td><td className="font-medium">{item}</td><td className="text-slate-600">{spec}</td><td>{qty}</td><td className="text-right">{Number(amt) > 0 ? number(Number(amt)) : "As actual"}</td></tr>
+                        {boqRows.map(([idx, item, spec, qty, unit, rateLabel, amt]) => (
+                          <tr key={idx as string} className="border-b border-slate-100"><td className="py-2">{idx}</td><td className="font-medium">{item}</td><td className="text-slate-600">{spec}</td><td>{qty}</td><td>{unit}</td><td className="text-slate-500">{rateLabel}</td><td className="text-right">{Number(amt) > 0 ? number(Number(amt)) : "not included"}</td></tr>
                         ))}
-                        <tr className="font-bold"><td className="py-2" colSpan={4}>Total (estimated)</td><td className="text-right">Rs {number(result.cost)}</td></tr>
+                        <tr className="font-bold"><td className="py-2" colSpan={6}>Total (typical rates)</td><td className="text-right">Rs {number(result.cost)}</td></tr>
                       </tbody>
                     </table>
                   </div>
@@ -463,13 +575,14 @@ export default function CalculatorPage() {
                   <section className="rounded-xl border border-slate-200 bg-white p-5">
                     <h2 className="mb-3 font-serif text-lg font-bold">Compare panel layouts</h2>
                     <table className="w-full text-sm">
+                      <thead><tr className="border-b text-left text-xs text-slate-500"><th className="py-1.5">Layout</th><th>Size</th><th>Units/yr</th><th>Area</th><th>Typical cost</th><th>Payback</th></tr></thead>
                       <tbody>
                         {[
-                          ["South, best tilt", result.kwp, result.annualGeneration, 34],
-                          ["South, 10° tilt", result.kwp, result.annualGeneration * 0.93, 30],
-                          ["East-west, 15°", result.kwp * 1.12, result.annualGeneration * 0.95, 26],
+                          ["South, best tilt (chosen)", result.kwp, result.annualGeneration, 34, result.cost, result.payback],
+                          ["South, 10° tilt", result.kwp, result.annualGeneration * 0.93, 30, result.cost, result.payback * 1.07],
+                          ["East-west, 15°", result.kwp * 1.12, result.annualGeneration * 0.95, 26, result.cost * 1.09, result.payback * 1.13],
                         ].map((row) => (
-                          <tr key={row[0]} className="border-b border-slate-100"><td className="py-2">{row[0]}</td><td>{Number(row[1]).toFixed(2)} kWp</td><td>{number(Number(row[2]))}/yr</td><td>{row[3]} m²</td></tr>
+                          <tr key={row[0] as string} className="border-b border-slate-100"><td className="py-2">{row[0]}</td><td>{Number(row[1]).toFixed(2)} kWp</td><td>{number(Number(row[2]))}</td><td>{row[3]} m²</td><td>{money(Number(row[4]))}</td><td>{Number(row[5]).toFixed(1)} yrs</td></tr>
                         ))}
                       </tbody>
                     </table>
@@ -477,9 +590,10 @@ export default function CalculatorPage() {
                   <section className="rounded-xl border border-slate-200 bg-white p-5">
                     <h2 className="mb-3 font-serif text-lg font-bold">On-grid or hybrid?</h2>
                     <table className="w-full text-sm">
+                      <thead><tr className="border-b text-left text-xs text-slate-500"><th className="py-1.5">System</th><th>Typical cost</th><th>Yearly saving</th><th>Payback</th><th>Backup</th></tr></thead>
                       <tbody>
-                        <tr className="border-b"><td className="py-2">On-grid</td><td>{money(onGridTotal)}</td><td>No backup</td></tr>
-                        <tr><td className="py-2">Hybrid + {battery} kWh battery</td><td>{money(hybridTotal)}</td><td>Approx. {(battery * 0.9).toFixed(1)} kWh usable</td></tr>
+                        <tr className="border-b"><td className="py-2">On-grid</td><td>{money(onGridTotal)}</td><td>Rs {number(result.annualGeneration * (0.5 * rate + 0.5 * buyback))}</td><td>{(onGridTotal / (result.annualGeneration * (0.5 * rate + 0.5 * buyback))).toFixed(1)} yrs</td><td>None</td></tr>
+                        <tr><td className="py-2">Hybrid + {battery} kWh</td><td>{money(hybridTotal)}</td><td>Rs {number(result.annualGeneration * (0.8 * rate + 0.2 * buyback))}</td><td>{(hybridTotal / (result.annualGeneration * (0.8 * rate + 0.2 * buyback))).toFixed(1)} yrs</td><td>~{(battery * 0.9).toFixed(1)} kWh usable</td></tr>
                       </tbody>
                     </table>
                   </section>
@@ -488,10 +602,52 @@ export default function CalculatorPage() {
                 {/* Roof layout sketch */}
                 <section className="rounded-xl border border-slate-200 bg-white p-5">
                   <h2 className="mb-3 font-serif text-lg font-bold">Roof layout sketch (seen from above)</h2>
-                  <div className="mx-auto grid max-w-xl grid-cols-5 gap-1.5 rounded-xl border-2 border-dashed border-slate-300 bg-slate-50 p-5">
-                    {Array.from({ length: result.panels }, (_, i) => <div key={i} className="aspect-[2/1] rounded border border-slate-400 bg-[#172037]" />)}
-                  </div>
-                  <p className="mt-3 text-xs text-slate-500">Approximate array layout ({result.panels} panels). Actual roof setbacks, walkways and row spacing must be confirmed on site.</p>
+                  {(() => {
+                    const cols = Math.min(5, result.panels);
+                    const rows = Math.ceil(result.panels / 5);
+                    const widthM = (cols * 1.16).toFixed(1);
+                    const heightM = (rows === 1 ? 2.0 : (rows - 1) * 3.88 + 2.0).toFixed(1);
+                    const areaM2 = Math.round(Number(widthM) * Number(heightM));
+                    return (
+                      <div className="rounded-lg border border-slate-100 bg-white p-4">
+                        <p className="text-xs font-bold text-[#172037]">Panel layout seen from above: {result.panels} panels, {rows} {rows === 1 ? "row" : "rows"}</p>
+                        <div className="mt-1.5 mb-3 flex flex-wrap gap-5 text-[11px] text-slate-600">
+                          <span className="flex items-center gap-1.5"><span className="inline-block h-3 w-3 rounded-sm bg-[#172037]" />Panel (2.38 × 1.13 m)</span>
+                          <span className="flex items-center gap-1.5"><span className="inline-block h-3 w-3 rounded-sm bg-[#f5f1e8] border border-slate-300" />Shade-free gap</span>
+                        </div>
+                        <div className="flex items-stretch gap-3">
+                          <div className="flex flex-col items-center justify-between py-1 text-[11px] font-bold text-[#172037]">
+                            <span className="h-px w-2 bg-slate-400" />
+                            <span className="-rotate-90 whitespace-nowrap">{heightM} m</span>
+                            <span className="h-px w-2 bg-slate-400" />
+                          </div>
+                          <div className="flex-1 max-w-md">
+                            <div className="space-y-12 rounded border border-dashed border-slate-300 bg-[#f5f1e8] p-1">
+                              {Array.from({ length: rows }, (_, r) => {
+                                const count = Math.min(5, result.panels - r * 5);
+                                return (
+                                  <div key={r} className="grid grid-cols-5 gap-1">
+                                    {Array.from({ length: count }, (_, c) => (
+                                      <div key={c} className="h-20 rounded-[2px] bg-[#172037]" />
+                                    ))}
+                                  </div>
+                                );
+                              })}
+                            </div>
+                            <div className="mt-2 flex items-center justify-between text-[11px] font-bold text-[#172037]">
+                              <span className="h-2 w-px bg-slate-400" />
+                              <span className="h-px flex-1 bg-slate-400 mx-1" />
+                              <span>{widthM} m</span>
+                              <span className="h-px flex-1 bg-slate-400 mx-1" />
+                              <span className="h-2 w-px bg-slate-400" />
+                            </div>
+                            <p className="mt-2 text-[11px] text-slate-500">Row pitch 3.88 m · tilt 34° · area {areaM2} m² ({Math.round(areaM2 * 10.764)} sq ft)</p>
+                            <p className="mt-0.5 text-[11px] font-bold text-[#f47b16]">South ↓ (panels face this way)</p>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })()}
                 </section>
 
                 {/* PDF & WhatsApp CTA */}
