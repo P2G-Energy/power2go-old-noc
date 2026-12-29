@@ -94,10 +94,12 @@ export default function CalculatorPage() {
     setSegment(next);
     if (next === "home") {
       setMonthlyUnits(600);
+      setCoverage(100);
       setRate(41.62);
       setSelfUse(systemType === "hybrid" ? 80 : 50);
     } else if (next === "commercial") {
       setMonthlyUnits(12000);
+      setCoverage(40);
       setRate(26.16);
       setSelfUse(85);
     } else {
