@@ -393,7 +393,7 @@ export default function CalculatorPage() {
                       [`${(result.kwp / 1000).toFixed(1)} MWp`, "Plant size", `${utilityMw} MWac at DC/AC 1.3, ${number(result.panels)} panels`],
                       [`${(result.annualGeneration / 1e6).toFixed(1)} GWh`, "Energy per year", `capacity factor ${((result.annualGeneration / (utilityMw * 1000 * 8760)) * 100).toFixed(1)}%, ${Math.round(pvYield * 0.95)} per kWp before ageing`],
                       [`USD ${(result.cost / (276.17 * 1e6)).toFixed(1)} m`, "Capital cost", `Rs ${number(result.cost / 1e7)} cr (${utilityTracking === "tracker" ? "USD 650/kW" : "USD 600/kW"})`],
-                      [`${((result.cost / 276.17 * 0.11017 + result.kwp * (utilityTracking === "tracker" ? 12 : 10.95)) / (result.annualGeneration * 0.954) * 100).toFixed(2)} ¢`, "LCOE", `Rs ${(((result.cost / 276.17 * 0.11017 + result.kwp * (utilityTracking === "tracker" ? 12 : 10.95)) / (result.annualGeneration * 0.954)) * 276.17).toFixed(2)} per unit at 10% WACC`],
+                      [`${((result.cost / 276.17 * 0.11017 + result.kwp * (utilityTracking === "tracker" ? 12 : 10.95)) / (result.annualGeneration * 0.9715) * 100).toFixed(2)} ¢`, "LCOE", `Rs ${(((result.cost / 276.17 * 0.11017 + result.kwp * (utilityTracking === "tracker" ? 12 : 10.95)) / (result.annualGeneration * 0.9715)) * 276.17).toFixed(2)} per unit at 10% WACC`],
                     ] : [
                     [`${segment === "commercial" ? result.kwp.toFixed(1) : result.kwp.toFixed(2)} kWp`, segment === "commercial" ? "Plant size" : "System size", segment === "commercial" ? `${result.panels} × 645 W panels, about ${Math.round(result.kwp / 1.25)} kWac of inverters` : `${result.panels} panels, ${inverterKw} kW inverter`],
                     [number(result.annualGeneration), "Units per year", `about ${number(result.annualGeneration / 12)} a month, ${Math.round(pvYield * 0.95)} per kWp${segment === "commercial" ? " before ageing" : ""}`],
@@ -452,7 +452,7 @@ export default function CalculatorPage() {
                       const capexTyp = 600 + (utilityTracking === "tracker" ? 50 : 0);
                       const capexHigh = 691 + (utilityTracking === "tracker" ? 50 : 0);
                       const omUsd = result.kwp * (utilityTracking === "tracker" ? 12 : 10.95);
-                      const lcoe = (usdPerW: number) => ((result.kwp * usdPerW * 0.11017 + omUsd) / (result.annualGeneration * 0.954)) * 100;
+                      const lcoe = (usdPerW: number) => ((result.kwp * usdPerW * 0.11017 + omUsd) / (result.annualGeneration * 0.9715)) * 100;
                       const revUsd = result.annualGeneration * (utilityTariffCents / 100) - omUsd;
                       return (
                         <table className="w-full min-w-[580px] text-sm">
@@ -500,7 +500,8 @@ export default function CalculatorPage() {
                   </div>
                 </section>
 
-                {/* Yearly Saving & Monthly Bill Comparison */}
+                {/* Yearly Saving & Monthly Bill Comparison (Home & C&I only) */}
+                {segment !== "utility" && (
                 <section className="rounded-xl border border-slate-200 bg-white p-5">
                   <h2 className="mb-3 font-serif text-lg font-bold">Yearly saving (first year)</h2>
                   <div className="space-y-2 text-sm">
@@ -518,6 +519,7 @@ export default function CalculatorPage() {
                     <div className="flex items-center gap-3"><span className="w-40 text-right">Monthly saving</span><div className="h-3.5 flex-1 rounded bg-emerald-600" style={{ maxWidth: "48%" }} /><b>Rs {number(segment === "commercial" ? monthly.reduce((s, r) => s + r.saving, 0) / 12 : result.saving / 12)}</b></div>
                   </div>
                 </section>
+                )}
 
                 {/* Where the money goes / Site and impact / LCOE benchmarks */}
                 {segment === "utility" ? (
@@ -531,7 +533,7 @@ export default function CalculatorPage() {
                         ["Gharo Newgen 15 MW, Sindh", 3.77, "#172037"],
                         ["K-Electric 100 MWp, Bela (bid)", 3.88, "#172037"],
                         ["IRENA world average (2025)", 4.40, "#172037"],
-                        ["This plant (10% WACC)", Number(((result.cost / 276.17 * 0.11017 + result.kwp * (utilityTracking === "tracker" ? 12 : 10.95)) / (result.annualGeneration * 0.954) * 100).toFixed(2)), "#f47b16"],
+                        ["This plant (10% WACC)", Number(((result.cost / 276.17 * 0.11017 + result.kwp * (utilityTracking === "tracker" ? 12 : 10.95)) / (result.annualGeneration * 0.9715) * 100).toFixed(2)), "#f47b16"],
                       ].map(([label, val, color]) => (
                         <div key={label as string} className="flex items-center gap-3">
                           <span className="w-48 text-right text-slate-600">{label}</span>
@@ -776,8 +778,8 @@ export default function CalculatorPage() {
                         <table className="w-full text-sm">
                           <thead><tr className="border-b text-left text-xs text-slate-500"><th className="py-1.5">Option</th><th>Energy/yr</th><th>Capital cost</th><th>LCOE</th></tr></thead>
                           <tbody>
-                            <tr className="border-b border-slate-100"><td className="py-2">Fixed tilt{utilityTracking === "fixed" ? " (chosen)" : ""}</td><td>{((result.annualGeneration / (utilityTracking === "tracker" ? 1.15 : 1)) / 1e6).toFixed(1)} GWh</td><td>USD {((result.kwp * 600) / 1e6).toFixed(1)} m</td><td>{(((result.kwp * 600 * 0.11017 + result.kwp * 10.95) / ((result.annualGeneration / (utilityTracking === "tracker" ? 1.15 : 1)) * 0.954)) * 100).toFixed(2)} ¢</td></tr>
-                            <tr><td className="py-2">Single-axis tracker{utilityTracking === "tracker" ? " (chosen)" : ""}</td><td>{(((result.annualGeneration / (utilityTracking === "tracker" ? 1.15 : 1)) * 1.15) / 1e6).toFixed(1)} GWh</td><td>USD {((result.kwp * 650) / 1e6).toFixed(1)} m</td><td>{(((result.kwp * 650 * 0.11017 + result.kwp * 12) / (((result.annualGeneration / (utilityTracking === "tracker" ? 1.15 : 1)) * 1.15) * 0.954)) * 100).toFixed(2)} ¢</td></tr>
+                            <tr className="border-b border-slate-100"><td className="py-2">Fixed tilt{utilityTracking === "fixed" ? " (chosen)" : ""}</td><td>{((result.annualGeneration / (utilityTracking === "tracker" ? 1.243 : 1)) / 1e6).toFixed(1)} GWh</td><td>USD {((result.kwp * 600) / 1e6).toFixed(1)} m</td><td>{(((result.kwp * 600 * 0.11017 + result.kwp * 10.95) / ((result.annualGeneration / (utilityTracking === "tracker" ? 1.243 : 1)) * 0.9715)) * 100).toFixed(2)} ¢</td></tr>
+                            <tr><td className="py-2">Single-axis tracker{utilityTracking === "tracker" ? " (chosen)" : ""}</td><td>{(((result.annualGeneration / (utilityTracking === "tracker" ? 1.243 : 1)) * 1.243) / 1e6).toFixed(1)} GWh</td><td>USD {((result.kwp * 650) / 1e6).toFixed(1)} m</td><td>{(((result.kwp * 650 * 0.11017 + result.kwp * 12) / (((result.annualGeneration / (utilityTracking === "tracker" ? 1.243 : 1)) * 1.243) * 0.9715)) * 100).toFixed(2)} ¢</td></tr>
                           </tbody>
                         </table>
                       </section>
@@ -787,13 +789,13 @@ export default function CalculatorPage() {
                           <thead><tr className="border-b text-left text-xs text-slate-500"><th className="py-1.5">WACC</th><th>Low capex</th><th>Typical capex</th><th>High capex</th></tr></thead>
                           <tbody>
                             {[
+                              [0.06, 0.07823],
                               [0.08, 0.09368],
                               [0.10, 0.11017],
                               [0.12, 0.12750],
-                              [0.14, 0.14550],
                             ].map(([wacc, crf]) => {
                               const omUsd = result.kwp * (utilityTracking === "tracker" ? 12 : 10.95);
-                              const l = (c: number) => (((result.kwp * (c + (utilityTracking === "tracker" ? 50 : 0)) * crf + omUsd) / (result.annualGeneration * 0.954)) * 100).toFixed(2);
+                              const l = (c: number) => (((result.kwp * (c + (utilityTracking === "tracker" ? 50 : 0)) * crf + omUsd) / (result.annualGeneration * 0.9715)) * 100).toFixed(2);
                               return (
                                 <tr key={wacc} className="border-b border-slate-100"><td className="py-2">{Math.round(wacc * 100)}%{wacc === 0.10 ? " (chosen)" : ""}</td><td>{l(525)} ¢</td><td>{l(600)} ¢</td><td>{l(691)} ¢</td></tr>
                               );
