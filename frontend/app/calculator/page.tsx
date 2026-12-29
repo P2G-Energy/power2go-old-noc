@@ -151,10 +151,14 @@ export default function CalculatorPage() {
   const structure = result.kwp * 22000;
   const inverter = result.kwp * (systemType === "hybrid" ? 33300 : 20000);
   const installBalance = result.kwp * 21900;
+  const batteryCost = systemType === "hybrid" ? battery * 50000 : 0;
+  const onGridTotal = panelCost + structure + result.kwp * 20000 + installBalance + 50000;
+  const hybridTotal = panelCost + structure + result.kwp * 33300 + installBalance + 50000 + battery * 50000;
   const costs = [
     [`Solar panels (${result.panels} x 645 W)`, panelCost * 0.92, panelCost, panelCost * 1.21, "#172037"],
     ["Elevated structure", structure, structure, structure, "#334155"],
     [`${systemType === "hybrid" ? "Hybrid" : "On-grid"} inverter`, inverter * 0.7, inverter, inverter * 1.3, "#f47b16"],
+    ...(systemType === "hybrid" ? [[`Lithium battery (${battery} kWh)`, batteryCost * 0.9, batteryCost, batteryCost * 1.1, "#0ea5e9"] as const] : []),
     ["Cables, switchgear, installation", installBalance, installBalance, installBalance, "#fb923c"],
     ["Earthing and transport", 50000, 50000, 50000, "#94a3b8"],
   ] as const;
@@ -177,6 +181,7 @@ export default function CalculatorPage() {
     ["1", "PV modules", `Tier-1 bifacial, 645 W (e.g. LONGi / Jinko / Canadian)`, `${result.panels} Nos`, panelCost],
     ["2", "Mounting structure", "Elevated galvanised steel structure (10–12 ft)", `${result.kwp.toFixed(2)} kWp`, structure],
     ["3", "Inverter", `${systemType === "hybrid" ? "Hybrid" : "On-grid"} ${Math.ceil(result.kwp)} kW inverter`, "1 Nos", inverter],
+    ...(systemType === "hybrid" ? [["3b", "Lithium battery", `LiFePO4 ${battery} kWh battery bank`, "1 Nos", batteryCost]] : []),
     ["4", "DC cable", "4 mm² / 6 mm² XLPO twin-core solar DC cable", "1 lot", installBalance * 0.22],
     ["5", "AC cable", "4-core armoured / PVC copper AC cable", "1 lot", installBalance * 0.18],
     ["6", "DC protection", "600 V DC isolator + Type 2 DC SPD + fuses", "1 lot", installBalance * 0.14],
@@ -478,8 +483,8 @@ export default function CalculatorPage() {
                     <h2 className="mb-3 font-serif text-lg font-bold">On-grid or hybrid?</h2>
                     <table className="w-full text-sm">
                       <tbody>
-                        <tr className="border-b"><td className="py-2">On-grid</td><td>{money(result.cost)}</td><td>No backup</td></tr>
-                        <tr><td className="py-2">Hybrid + 5 kWh battery</td><td>{money(result.cost + 250000)}</td><td>Approx. 4.5 kWh usable</td></tr>
+                        <tr className="border-b"><td className="py-2">On-grid</td><td>{money(onGridTotal)}</td><td>No backup</td></tr>
+                        <tr><td className="py-2">Hybrid + {battery} kWh battery</td><td>{money(hybridTotal)}</td><td>Approx. {(battery * 0.9).toFixed(1)} kWh usable</td></tr>
                       </tbody>
                     </table>
                   </section>
