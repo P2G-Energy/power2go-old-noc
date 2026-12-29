@@ -87,6 +87,24 @@ export default function CalculatorPage() {
   const [coverage, setCoverage] = useState(100);
   const [losses, setLosses] = useState(14);
   const [layout, setLayout] = useState("south-optimal");
+
+  const handleSegmentChange = (next: "home" | "commercial" | "utility") => {
+    setSegment(next);
+    if (next === "home") {
+      setMonthlyUnits(600);
+      setRate(41.62);
+      setSelfUse(systemType === "hybrid" ? 80 : 50);
+    } else if (next === "commercial") {
+      setMonthlyUnits(12000);
+      setRate(26.16);
+      setSelfUse(85);
+    } else {
+      setSizingMode("kw");
+      setKnownKw(65000);
+      setRate(13.56); // ~4.91 US cents/kWh * 276.17
+      setSelfUse(100);
+    }
+  };
   const [pvYield, setPvYield] = useState(cities.Lahore.fallback);
   const [pvLoading, setPvLoading] = useState(false);
   const [pvSource, setPvSource] = useState("Estimated city yield");
@@ -132,10 +150,14 @@ export default function CalculatorPage() {
     const inverter = inverterKw * (systemType === "hybrid" ? 33300 : 20000);
     const balance = kwp * 21900 + 50000;
     const batteryCost = systemType === "hybrid" ? battery * 50000 : 0;
-    const cost = panelCost + structure + inverter + balance + batteryCost;
+    const cost = segment === "commercial"
+      ? kwp * 90000
+      : segment === "utility"
+        ? kwp * 600 * 276.17
+        : panelCost + structure + inverter + balance + batteryCost;
     const saving = used * rate + exported * buyback;
     return { kwp, panels, annualGeneration, used, exported, cost, saving, payback: saving > 0 ? cost / saving : 0 };
-  }, [monthlyUnits, systemType, selfUse, rate, buyback, battery, pvYield, sizingMode, knownKw, coverage, losses, layout]);
+  }, [monthlyUnits, systemType, selfUse, rate, buyback, battery, pvYield, sizingMode, knownKw, coverage, losses, layout, segment]);
 
   const totalSeason = seasonality.reduce((a, b) => a + b, 0);
   const ratio = selfUse / 100;
@@ -221,7 +243,7 @@ export default function CalculatorPage() {
               <div>
                 <div className="mb-3 flex flex-wrap gap-2 text-xs">
                   {([["home", "Home / Residential"], ["commercial", "C&I (commercial & industrial)"], ["utility", "Utility-scale"]] as const).map(([v, label]) => (
-                    <button key={v} type="button" onClick={() => setSegment(v)} className={`rounded-full px-4 py-2 font-semibold ${segment === v ? "bg-[#172037] text-white" : "border border-slate-200 bg-white"}`}>{label}</button>
+                    <button key={v} type="button" onClick={() => handleSegmentChange(v)} className={`rounded-full px-4 py-2 font-semibold ${segment === v ? "bg-[#172037] text-white" : "border border-slate-200 bg-white"}`}>{label}</button>
                   ))}
                 </div>
                 <p className="text-[11px] font-semibold text-[#f47b16]">Power2Go Solar Calculator · {segment === "home" ? "Home / Residential" : segment === "commercial" ? "Commercial & Industrial" : "Utility-scale"}</p>
