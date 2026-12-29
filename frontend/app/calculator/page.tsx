@@ -410,27 +410,63 @@ export default function CalculatorPage() {
 
                 {/* Monthly Energy: Stacked Chart + Table */}
                 <section className="rounded-xl border border-slate-200 bg-white p-5">
-                  <h2 className="mb-3 font-serif text-lg font-bold">Monthly energy (kWh = units)</h2>
+                  <h2 className="mb-3 font-serif text-lg font-bold">{segment === "utility" ? "Monthly energy (GWh)" : "Monthly energy (kWh = units)"}</h2>
                   <EnergyChart result={result} selfUse={selfUse} />
                   <div className="mt-4 overflow-x-auto">
-                    <table className="w-full min-w-[540px] text-sm">
-                      <thead><tr className="border-b text-left text-slate-500"><th className="py-2">Month</th><th>Generated</th><th>Used in home</th><th>Exported</th><th>Saving (Rs)</th></tr></thead>
-                      <tbody>
-                        {monthly.map((row) => (
-                          <tr key={row.month} className="border-b border-slate-100"><td className="py-1.5">{row.month}</td><td>{number(row.generated)}</td><td>{number(row.used)}</td><td>{number(row.exported)}</td><td>{number(row.saving)}</td></tr>
-                        ))}
-                        <tr className="font-bold"><td className="py-2">Year</td><td>{number(result.annualGeneration)}</td><td>{number(result.used)}</td><td>{number(result.exported)}</td><td>{number(monthly.reduce((s, r) => s + r.saving, 0))}</td></tr>
-                      </tbody>
-                    </table>
+                    {segment === "utility" ? (
+                      <table className="w-full min-w-[540px] text-sm">
+                        <thead><tr className="border-b text-left text-slate-500"><th className="py-2">Month</th><th>Energy (GWh)</th><th>Capacity factor (%)</th><th>Revenue at tested tariff (USD m)</th></tr></thead>
+                        <tbody>
+                          {monthly.map((row) => {
+                            const gwh = row.generated / 1e6;
+                            const cf = (row.generated / (utilityMw * 1000 * 730)) * 100;
+                            const revM = (row.generated * (utilityTariffCents / 100)) / 1e6;
+                            return (
+                              <tr key={row.month} className="border-b border-slate-100"><td className="py-1.5">{row.month}</td><td>{gwh.toFixed(2)}</td><td>{cf.toFixed(1)}%</td><td>{revM.toFixed(2)}</td></tr>
+                            );
+                          })}
+                          <tr className="font-bold"><td className="py-2">Year</td><td>{(result.annualGeneration / 1e6).toFixed(1)}</td><td>{((result.annualGeneration / (utilityMw * 1000 * 8760)) * 100).toFixed(1)}%</td><td>{((result.annualGeneration * (utilityTariffCents / 100)) / 1e6).toFixed(2)}</td></tr>
+                        </tbody>
+                      </table>
+                    ) : (
+                      <table className="w-full min-w-[540px] text-sm">
+                        <thead><tr className="border-b text-left text-slate-500"><th className="py-2">Month</th><th>Generated</th><th>Used in home</th><th>Exported</th><th>Saving (Rs)</th></tr></thead>
+                        <tbody>
+                          {monthly.map((row) => (
+                            <tr key={row.month} className="border-b border-slate-100"><td className="py-1.5">{row.month}</td><td>{number(row.generated)}</td><td>{number(row.used)}</td><td>{number(row.exported)}</td><td>{number(row.saving)}</td></tr>
+                          ))}
+                          <tr className="font-bold"><td className="py-2">Year</td><td>{number(result.annualGeneration)}</td><td>{number(result.used)}</td><td>{number(result.exported)}</td><td>{number(monthly.reduce((s, r) => s + r.saving, 0))}</td></tr>
+                        </tbody>
+                      </table>
+                    )}
                   </div>
                   <p className="mt-3 text-xs text-slate-500">{city} production estimate. Panels are assumed south-facing with {losses}% system losses; used/exported split assumes {selfUse}% self-use.</p>
                 </section>
 
                 {/* Cost Breakdown / Cost and returns */}
                 <section className="rounded-xl border border-slate-200 bg-white p-5">
-                  <h2 className="mb-3 font-serif text-lg font-bold">{segment === "commercial" ? "Cost and returns (Rs)" : "Cost breakdown (Rs)"}</h2>
+                  <h2 className="mb-3 font-serif text-lg font-bold">{segment === "utility" ? "Cost and returns (USD)" : segment === "commercial" ? "Cost and returns (Rs)" : "Cost breakdown (Rs)"}</h2>
                   <div className="overflow-x-auto">
-                    {segment === "commercial" ? (() => {
+                    {segment === "utility" ? (() => {
+                      const capexLow = 525 + (utilityTracking === "tracker" ? 50 : 0);
+                      const capexTyp = 600 + (utilityTracking === "tracker" ? 50 : 0);
+                      const capexHigh = 691 + (utilityTracking === "tracker" ? 50 : 0);
+                      const omUsd = result.kwp * (utilityTracking === "tracker" ? 12 : 10.95);
+                      const lcoe = (usdPerW: number) => ((result.kwp * usdPerW * 0.11017 + omUsd) / (result.annualGeneration * 0.954)) * 100;
+                      const revUsd = result.annualGeneration * (utilityTariffCents / 100) - omUsd;
+                      return (
+                        <table className="w-full min-w-[580px] text-sm">
+                          <thead><tr className="border-b text-left text-slate-500"><th className="py-2">Item</th><th>Low</th><th>Typical</th><th>High</th></tr></thead>
+                          <tbody>
+                            <tr className="border-b border-slate-100"><td className="py-2">Capex (USD/kW)</td><td>{capexLow}</td><td>{capexTyp}</td><td>{capexHigh}</td></tr>
+                            <tr className="border-b border-slate-100"><td className="py-2">Capital cost (USD m)</td><td>{((result.kwp * capexLow) / 1e6).toFixed(1)}</td><td>{((result.kwp * capexTyp) / 1e6).toFixed(1)}</td><td>{((result.kwp * capexHigh) / 1e6).toFixed(1)}</td></tr>
+                            <tr className="border-b border-slate-100"><td className="py-2">LCOE (US cents/kWh)</td><td>{lcoe(capexLow).toFixed(2)} ¢</td><td>{lcoe(capexTyp).toFixed(2)} ¢</td><td>{lcoe(capexHigh).toFixed(2)} ¢</td></tr>
+                            <tr className="border-b border-slate-100"><td className="py-2">LCOE (PKR/kWh)</td><td>Rs {((lcoe(capexLow) / 100) * 276.17).toFixed(2)}</td><td>Rs {((lcoe(capexTyp) / 100) * 276.17).toFixed(2)}</td><td>Rs {((lcoe(capexHigh) / 100) * 276.17).toFixed(2)}</td></tr>
+                            <tr className="font-bold"><td className="py-2">Simple payback</td><td>{((result.kwp * capexLow) / revUsd).toFixed(1)} yrs</td><td>{((result.kwp * capexTyp) / revUsd).toFixed(1)} yrs</td><td>{((result.kwp * capexHigh) / revUsd).toFixed(1)} yrs</td></tr>
+                          </tbody>
+                        </table>
+                      );
+                    })() : segment === "commercial" ? (() => {
                       const lowCost = result.kwp * 78000;
                       const typCost = result.cost;
                       const highCost = result.kwp * 110000;
@@ -483,8 +519,29 @@ export default function CalculatorPage() {
                   </div>
                 </section>
 
-                {/* Where the money goes / Site and impact */}
-                {segment === "commercial" ? (
+                {/* Where the money goes / Site and impact / LCOE benchmarks */}
+                {segment === "utility" ? (
+                  <section className="rounded-xl border border-slate-200 bg-white p-5">
+                    <h2 className="mb-3 font-serif text-lg font-bold">LCOE benchmarks (US cents per unit)</h2>
+                    <div className="space-y-2.5 text-xs">
+                      {[
+                        ["Dubai MBR solar park (UAE)", 1.62, "#172037"],
+                        ["K-Electric 120 MW, Karachi (bid)", 3.41, "#172037"],
+                        ["IRENA China average (2025)", 3.60, "#172037"],
+                        ["Gharo Newgen 15 MW, Sindh", 3.77, "#172037"],
+                        ["K-Electric 100 MWp, Bela (bid)", 3.88, "#172037"],
+                        ["IRENA world average (2025)", 4.40, "#172037"],
+                        ["This plant (10% WACC)", Number(((result.cost / 276.17 * 0.11017 + result.kwp * (utilityTracking === "tracker" ? 12 : 10.95)) / (result.annualGeneration * 0.954) * 100).toFixed(2)), "#f47b16"],
+                      ].map(([label, val, color]) => (
+                        <div key={label as string} className="flex items-center gap-3">
+                          <span className="w-48 text-right text-slate-600">{label}</span>
+                          <div className="h-3.5 rounded" style={{ width: `${Math.min(100, (Number(val) / 6) * 100)}%`, backgroundColor: color as string }} />
+                          <b>{Number(val).toFixed(2)} ¢</b>
+                        </div>
+                      ))}
+                    </div>
+                  </section>
+                ) : segment === "commercial" ? (
                   <section className="rounded-xl border border-slate-200 bg-white p-5">
                     <h2 className="mb-3 font-serif text-lg font-bold">Site and impact</h2>
                     <div className="space-y-2 text-sm">
@@ -710,9 +767,44 @@ export default function CalculatorPage() {
                   </div>
                 </section>
 
-                {/* Compare layouts & On-grid vs Hybrid */}
+                {/* Compare layouts & On-grid vs Hybrid / Fixed tilt & Sensitivity */}
                 <div className="grid gap-5 lg:grid-cols-2">
-                  <section className="rounded-xl border border-slate-200 bg-white p-5">
+                  {segment === "utility" ? (
+                    <>
+                      <section className="rounded-xl border border-slate-200 bg-white p-5">
+                        <h2 className="mb-3 font-serif text-lg font-bold">Fixed tilt or tracker?</h2>
+                        <table className="w-full text-sm">
+                          <thead><tr className="border-b text-left text-xs text-slate-500"><th className="py-1.5">Option</th><th>Energy/yr</th><th>Capital cost</th><th>LCOE</th></tr></thead>
+                          <tbody>
+                            <tr className="border-b border-slate-100"><td className="py-2">Fixed tilt{utilityTracking === "fixed" ? " (chosen)" : ""}</td><td>{((result.annualGeneration / (utilityTracking === "tracker" ? 1.15 : 1)) / 1e6).toFixed(1)} GWh</td><td>USD {((result.kwp * 600) / 1e6).toFixed(1)} m</td><td>{(((result.kwp * 600 * 0.11017 + result.kwp * 10.95) / ((result.annualGeneration / (utilityTracking === "tracker" ? 1.15 : 1)) * 0.954)) * 100).toFixed(2)} ¢</td></tr>
+                            <tr><td className="py-2">Single-axis tracker{utilityTracking === "tracker" ? " (chosen)" : ""}</td><td>{(((result.annualGeneration / (utilityTracking === "tracker" ? 1.15 : 1)) * 1.15) / 1e6).toFixed(1)} GWh</td><td>USD {((result.kwp * 650) / 1e6).toFixed(1)} m</td><td>{(((result.kwp * 650 * 0.11017 + result.kwp * 12) / (((result.annualGeneration / (utilityTracking === "tracker" ? 1.15 : 1)) * 1.15) * 0.954)) * 100).toFixed(2)} ¢</td></tr>
+                          </tbody>
+                        </table>
+                      </section>
+                      <section className="rounded-xl border border-slate-200 bg-white p-5">
+                        <h2 className="mb-3 font-serif text-lg font-bold">LCOE sensitivity (US cents per unit)</h2>
+                        <table className="w-full text-sm">
+                          <thead><tr className="border-b text-left text-xs text-slate-500"><th className="py-1.5">WACC</th><th>Low capex</th><th>Typical capex</th><th>High capex</th></tr></thead>
+                          <tbody>
+                            {[
+                              [0.08, 0.09368],
+                              [0.10, 0.11017],
+                              [0.12, 0.12750],
+                              [0.14, 0.14550],
+                            ].map(([wacc, crf]) => {
+                              const omUsd = result.kwp * (utilityTracking === "tracker" ? 12 : 10.95);
+                              const l = (c: number) => (((result.kwp * (c + (utilityTracking === "tracker" ? 50 : 0)) * crf + omUsd) / (result.annualGeneration * 0.954)) * 100).toFixed(2);
+                              return (
+                                <tr key={wacc} className="border-b border-slate-100"><td className="py-2">{Math.round(wacc * 100)}%{wacc === 0.10 ? " (chosen)" : ""}</td><td>{l(525)} ¢</td><td>{l(600)} ¢</td><td>{l(691)} ¢</td></tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </section>
+                    </>
+                  ) : (
+                    <>
+                      <section className="rounded-xl border border-slate-200 bg-white p-5">
                     <h2 className="mb-3 font-serif text-lg font-bold">Compare panel layouts</h2>
                     <div className="overflow-x-auto">
                       <table className="w-full min-w-[480px] text-sm">
@@ -770,6 +862,8 @@ export default function CalculatorPage() {
                         </tbody>
                       </table>
                     </section>
+                  )}
+                    </>
                   )}
                 </div>
 
