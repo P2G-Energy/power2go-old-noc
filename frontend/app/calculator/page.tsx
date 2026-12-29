@@ -10,9 +10,10 @@ import autoTable from "jspdf-autotable";
 const cities: Record<string, { lat: number; lon: number; fallback: number }> = {"Abbottabad":{"lat":34.15,"lon":73.21,"fallback":1608},"Bahawalpur":{"lat":29.4,"lon":71.68,"fallback":1717},"Chitral":{"lat":35.85,"lon":71.79,"fallback":1738},"Dera Ghazi Khan":{"lat":30.05,"lon":70.63,"fallback":1676},"Dera Ismail Khan":{"lat":31.83,"lon":70.9,"fallback":1629},"Faisalabad":{"lat":31.42,"lon":73.08,"fallback":1641},"Gilgit":{"lat":35.92,"lon":74.31,"fallback":1775},"Gujranwala":{"lat":32.16,"lon":74.19,"fallback":1597},"Gujrat":{"lat":32.57,"lon":74.08,"fallback":1583},"Gwadar":{"lat":25.13,"lon":62.32,"fallback":1781},"Hyderabad":{"lat":25.4,"lon":68.37,"fallback":1731},"Islamabad":{"lat":33.68,"lon":73.05,"fallback":1598},"Jhang":{"lat":31.27,"lon":72.32,"fallback":1647},"Jhelum":{"lat":32.93,"lon":73.73,"fallback":1591},"Karachi":{"lat":24.86,"lon":67.01,"fallback":1719},"Kasur":{"lat":31.12,"lon":74.45,"fallback":1626},"Kohat":{"lat":33.59,"lon":71.44,"fallback":1597},"Lahore":{"lat":31.55,"lon":74.34,"fallback":1607},"Larkana":{"lat":27.56,"lon":68.21,"fallback":1711},"Mardan":{"lat":34.2,"lon":72.04,"fallback":1596},"Mianwali":{"lat":32.58,"lon":71.54,"fallback":1617},"Mingora (Swat)":{"lat":34.77,"lon":72.36,"fallback":1571},"Mirpur Khas":{"lat":25.53,"lon":69.01,"fallback":1720},"Multan":{"lat":30.2,"lon":71.47,"fallback":1684},"Muzaffarabad":{"lat":34.37,"lon":73.47,"fallback":1565},"Nawabshah":{"lat":26.24,"lon":68.41,"fallback":1739},"Okara":{"lat":30.81,"lon":73.45,"fallback":1648},"Peshawar":{"lat":34.01,"lon":71.58,"fallback":1581},"Quetta":{"lat":30.18,"lon":67,"fallback":1846},"Rahim Yar Khan":{"lat":28.42,"lon":70.3,"fallback":1742},"Rawalpindi":{"lat":33.6,"lon":73.04,"fallback":1601},"Sahiwal":{"lat":30.67,"lon":73.11,"fallback":1661},"Sargodha":{"lat":32.08,"lon":72.67,"fallback":1614},"Sheikhupura":{"lat":31.71,"lon":73.98,"fallback":1619},"Sialkot":{"lat":32.49,"lon":74.53,"fallback":1584},"Skardu":{"lat":35.3,"lon":75.63,"fallback":1895},"Sukkur":{"lat":27.71,"lon":68.85,"fallback":1716},"Turbat":{"lat":26,"lon":63.04,"fallback":1785}};
 
 const INV_SIZES = [3, 4, 5, 6, 8, 10, 12, 15, 20, 25, 30, 40, 50, 60, 80, 100, 125, 150, 200, 250];
-const pickInverterKw = (kwp: number) => INV_SIZES.find((s) => s >= kwp / 1.25) ?? Math.ceil(kwp);
+const INV_SIZES_CI = [10, 15, 20, 25, 50, 100, 125, 150, 200, 250];
+const pickInverterKw = (kwp: number, isCi = false) => (isCi ? INV_SIZES_CI : INV_SIZES).find((s) => s >= kwp / 1.25) ?? Math.ceil(kwp);
 
-const money = (value: number) => `Rs ${(value / 100000).toFixed(2)} lakh`;
+const money = (value: number) => `Rs ${(value / 100000).toFixed(value >= 1000000 ? 1 : 2)} lakh`;
 const number = (value: number) => Math.round(value).toLocaleString("en-PK");
 const monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const seasonality = [0.96, 0.97, 1.11, 1.08, 1.04, 0.92, 0.81, 0.85, 0.93, 1.08, 1.01, 1.02];
@@ -100,7 +101,7 @@ export default function CalculatorPage() {
     } else if (next === "commercial") {
       setMonthlyUnits(12000);
       setCoverage(40);
-      setRate(26.16);
+      setRate(22.83);
       setSelfUse(85);
     } else {
       setSizingMode("kw");
@@ -145,12 +146,12 @@ export default function CalculatorPage() {
       ? Math.max(1, Math.round(knownKw / 0.645))
       : Math.max(1, Math.ceil(((annualDemand * coverage / 100) / yieldPerKwp) / 0.645));
     const kwp = panels * 0.645;
-    const annualGeneration = kwp * yieldPerKwp;
+    const annualGeneration = kwp * yieldPerKwp * (segment === "commercial" ? 0.99 : 1);
     const used = annualGeneration * (selfUse / 100);
     const exported = annualGeneration - used;
     const panelCost = kwp * 41200;
     const structure = kwp * 22000;
-    const inverterKw = pickInverterKw(kwp);
+    const inverterKw = pickInverterKw(kwp, segment === "commercial");
     const inverter = inverterKw * (systemType === "hybrid" ? 33300 : 20000);
     const balance = kwp * 21900 + 50000;
     const batteryCost = systemType === "hybrid" ? battery * 50000 : 0;
@@ -159,7 +160,8 @@ export default function CalculatorPage() {
       : segment === "utility"
         ? kwp * 600 * 276.17
         : panelCost + structure + inverter + balance + batteryCost;
-    const saving = used * rate + exported * buyback;
+    const omCost = segment === "commercial" ? cost * 0.016 : 0;
+    const saving = Math.max(0, used * rate + exported * buyback - omCost);
     return { kwp, panels, annualGeneration, used, exported, cost, saving, payback: saving > 0 ? cost / saving : 0 };
   }, [monthlyUnits, systemType, selfUse, rate, buyback, battery, pvYield, sizingMode, knownKw, coverage, losses, layout, segment]);
 
@@ -174,7 +176,7 @@ export default function CalculatorPage() {
 
   const panelCost = result.kwp * 41200;
   const structure = result.kwp * 22000;
-  const inverterKw = pickInverterKw(result.kwp);
+  const inverterKw = pickInverterKw(result.kwp, segment === "commercial");
   const inverter = inverterKw * (systemType === "hybrid" ? 33300 : 20000);
   const installBalance = result.kwp * 21900;
   const batteryCost = systemType === "hybrid" ? battery * 50000 : 0;
@@ -189,9 +191,11 @@ export default function CalculatorPage() {
     ["Earthing and transport", 50000, 50000, 50000, "#94a3b8"],
   ] as const;
 
+  const omAnnual = segment === "commercial" ? result.cost * 0.016 : 0;
   const cash = Array.from({ length: 26 }, (_, year) => {
-    const saving = year === 0 ? 0 : result.saving * 0.99 * Math.pow(0.996, year - 1);
-    const replacement = year === 12 ? inverterKw * 14000 : 0;
+    const grossYear = (result.saving + omAnnual) * (segment === "commercial" ? 1 : 0.99) * Math.pow(0.996, year - 1);
+    const saving = year === 0 ? 0 : grossYear - omAnnual;
+    const replacement = year === 12 ? (segment === "commercial" ? Math.ceil(result.kwp / 1.25) : inverterKw) * 14000 : 0;
     const net = year === 0 ? -result.cost : saving - replacement;
     return { year, saving, replacement, net, cumulative: 0 };
   });
@@ -307,7 +311,7 @@ export default function CalculatorPage() {
                           onChange={(e) => {
                             const id = e.target.value;
                             setCiTariff(id);
-                            const map: Record<string, number> = { b2: 26.16, b3: 27, b1: 26.03, a2: 35.15 };
+                            const map: Record<string, number> = { b2: 22.83, b3: 23.67, b1: 25.48, a2: 35.15 };
                             setRate(map[id] ?? 26.16);
                           }}
                           className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
@@ -355,10 +359,10 @@ export default function CalculatorPage() {
                 {/* 4 KPI Cards */}
                 <div className="grid grid-cols-2 border-t border-[#172037] bg-white px-4">
                   {[
-                    [`${result.kwp.toFixed(2)} kWp`, "System size", `${result.panels} panels, ${inverterKw} kW inverter`],
-                    [number(result.annualGeneration), "Units per year", `about ${number(result.annualGeneration / 12)} a month, ${Math.round(pvYield * 0.95)} per kWp`],
-                    [money(result.cost), "Tentative cost", `range ${money(result.cost * 0.92)} to ${money(result.cost * 1.13)}`],
-                    [`${result.payback.toFixed(1)} yrs`, "Simple payback", `range ${(result.payback * 0.92).toFixed(1)} to ${(result.payback * 1.13).toFixed(1)} years`],
+                    [`${segment === "commercial" ? result.kwp.toFixed(1) : result.kwp.toFixed(2)} kWp`, segment === "commercial" ? "Plant size" : "System size", segment === "commercial" ? `${result.panels} × 645 W panels, about ${Math.round(result.kwp / 1.25)} kWac of inverters` : `${result.panels} panels, ${inverterKw} kW inverter`],
+                    [number(result.annualGeneration), "Units per year", `about ${number(result.annualGeneration / 12)} a month, ${Math.round(pvYield * 0.95)} per kWp${segment === "commercial" ? " before ageing" : ""}`],
+                    [money(result.cost), "Tentative cost", `range ${money(segment === "commercial" ? result.kwp * 78000 : result.cost * 0.92)} to ${money(segment === "commercial" ? result.kwp * 110000 : result.cost * 1.13)}`],
+                    [`${result.payback.toFixed(1)} yrs`, "Simple payback", `range ${((segment === "commercial" ? result.kwp * 78000 : result.cost * 0.92) / result.saving).toFixed(1)} to ${((segment === "commercial" ? result.kwp * 110000 : result.cost * 1.13) / result.saving).toFixed(1)} years`],
                   ].map(([v, l, sub]) => (
                     <div key={l} className="border-b border-[#e9e5dc] py-3 pr-3">
                       <p className="font-serif text-2xl font-bold text-[#f47b16]">{v}</p>
@@ -379,26 +383,48 @@ export default function CalculatorPage() {
                         {monthly.map((row) => (
                           <tr key={row.month} className="border-b border-slate-100"><td className="py-1.5">{row.month}</td><td>{number(row.generated)}</td><td>{number(row.used)}</td><td>{number(row.exported)}</td><td>{number(row.saving)}</td></tr>
                         ))}
-                        <tr className="font-bold"><td className="py-2">Year</td><td>{number(result.annualGeneration)}</td><td>{number(result.used)}</td><td>{number(result.exported)}</td><td>{number(result.saving)}</td></tr>
+                        <tr className="font-bold"><td className="py-2">Year</td><td>{number(result.annualGeneration)}</td><td>{number(result.used)}</td><td>{number(result.exported)}</td><td>{number(monthly.reduce((s, r) => s + r.saving, 0))}</td></tr>
                       </tbody>
                     </table>
                   </div>
                   <p className="mt-3 text-xs text-slate-500">{city} production estimate. Panels are assumed south-facing with {losses}% system losses; used/exported split assumes {selfUse}% self-use.</p>
                 </section>
 
-                {/* Cost Breakdown */}
+                {/* Cost Breakdown / Cost and returns */}
                 <section className="rounded-xl border border-slate-200 bg-white p-5">
-                  <h2 className="mb-3 font-serif text-lg font-bold">Cost breakdown (Rs)</h2>
+                  <h2 className="mb-3 font-serif text-lg font-bold">{segment === "commercial" ? "Cost and returns (Rs)" : "Cost breakdown (Rs)"}</h2>
                   <div className="overflow-x-auto">
-                    <table className="w-full min-w-[580px] text-sm">
-                      <thead><tr className="border-b text-left text-slate-500"><th className="py-2">Item</th><th>Low</th><th>Typical</th><th>High</th></tr></thead>
-                      <tbody>
-                        {costs.map((row) => (
-                          <tr key={row[0]} className="border-b border-slate-100"><td className="py-2">{row[0]}</td><td>{number(row[1])}</td><td>{number(row[2])}</td><td>{number(row[3])}</td></tr>
-                        ))}
-                        <tr className="font-bold"><td className="py-2">Total</td><td>{number(costs.reduce((s, r) => s + r[1], 0))}</td><td>{number(result.cost)}</td><td>{number(costs.reduce((s, r) => s + r[3], 0))}</td></tr>
-                      </tbody>
-                    </table>
+                    {segment === "commercial" ? (() => {
+                      const lowCost = result.kwp * 78000;
+                      const typCost = result.cost;
+                      const highCost = result.kwp * 110000;
+                      const omInv25 = typCost * 0.016 * 25 + Math.ceil(result.kwp / 1.25) * 14000;
+                      const lifetimeUnits = result.annualGeneration * 23.857;
+                      const typNet25 = cash.reduce((s, r) => s + r.net, 0);
+                      return (
+                        <table className="w-full min-w-[580px] text-sm">
+                          <thead><tr className="border-b text-left text-slate-500"><th className="py-2">Item</th><th>Low</th><th>Typical</th><th>High</th></tr></thead>
+                          <tbody>
+                            <tr className="border-b border-slate-100"><td className="py-2">Turnkey EPC cost</td><td>{number(lowCost)}</td><td>{number(typCost)}</td><td>{number(highCost)}</td></tr>
+                            <tr className="border-b border-slate-100"><td className="py-2">Cost per watt</td><td>Rs 78</td><td>Rs 90</td><td>Rs 110</td></tr>
+                            <tr className="border-b border-slate-100"><td className="py-2">O&amp;M and inverter over 25 years</td><td>{number(omInv25)}</td><td>{number(omInv25)}</td><td>{number(omInv25)}</td></tr>
+                            <tr className="border-b border-slate-100"><td className="py-2">Lifetime cost per unit</td><td>Rs {((lowCost + omInv25) / lifetimeUnits).toFixed(2)}</td><td>Rs {((typCost + omInv25) / lifetimeUnits).toFixed(2)}</td><td>Rs {((highCost + omInv25) / lifetimeUnits).toFixed(2)}</td></tr>
+                            <tr className="border-b border-slate-100"><td className="py-2">Simple payback</td><td>{(lowCost / result.saving).toFixed(1)} yrs</td><td>{(typCost / result.saving).toFixed(1)} yrs</td><td>{(highCost / result.saving).toFixed(1)} yrs</td></tr>
+                            <tr className="font-bold"><td className="py-2">25-year net saving</td><td>{number(typNet25 + (typCost - lowCost))}</td><td>{number(typNet25)}</td><td>{number(typNet25 - (highCost - typCost))}</td></tr>
+                          </tbody>
+                        </table>
+                      );
+                    })() : (
+                      <table className="w-full min-w-[580px] text-sm">
+                        <thead><tr className="border-b text-left text-slate-500"><th className="py-2">Item</th><th>Low</th><th>Typical</th><th>High</th></tr></thead>
+                        <tbody>
+                          {costs.map((row) => (
+                            <tr key={row[0]} className="border-b border-slate-100"><td className="py-2">{row[0]}</td><td>{number(row[1])}</td><td>{number(row[2])}</td><td>{number(row[3])}</td></tr>
+                          ))}
+                          <tr className="font-bold"><td className="py-2">Total</td><td>{number(costs.reduce((s, r) => s + r[1], 0))}</td><td>{number(result.cost)}</td><td>{number(costs.reduce((s, r) => s + r[3], 0))}</td></tr>
+                        </tbody>
+                      </table>
+                    )}
                   </div>
                 </section>
 
@@ -408,30 +434,44 @@ export default function CalculatorPage() {
                   <div className="space-y-2 text-sm">
                     <div className="flex justify-between"><span>Units used directly ({number(result.used)} x Rs {rate})</span><b>Rs {number(result.used * rate)}</b></div>
                     <div className="flex justify-between"><span>Units exported ({number(result.exported)} x Rs {buyback})</span><b>Rs {number(result.exported * buyback)}</b></div>
-                    <div className="flex justify-between border-t pt-2 font-bold"><span>Total first-year saving</span><b className="text-emerald-600">Rs {number(result.saving)}</b></div>
+                    {segment === "commercial" && (
+                      <div className="flex justify-between text-slate-600"><span>Less O&amp;M (1.6%)</span><b>-Rs {number(result.cost * 0.016)}</b></div>
+                    )}
+                    <div className="flex justify-between border-t pt-2 font-bold"><span>{segment === "commercial" ? "Net first-year saving" : "Total first-year saving"}</span><b className="text-emerald-600">Rs {number(result.saving)}</b></div>
                   </div>
                   <h3 className="mt-5 mb-3 text-sm font-bold text-slate-700">Your monthly electricity cost, energy charge only (Rs)</h3>
                   <div className="space-y-2 text-xs">
                     <div className="flex items-center gap-3"><span className="w-40 text-right">Without solar</span><div className="h-3.5 flex-1 rounded bg-[#172037]" style={{ maxWidth: "75%" }} /><b>Rs {number(monthlyUnits * rate)}</b></div>
-                    <div className="flex items-center gap-3"><span className="w-40 text-right">With solar (first-year avg)</span><div className="h-3.5 flex-1 rounded bg-[#f47b16]" style={{ maxWidth: "28%" }} /><b>Rs {number(Math.max(0, 24972 - result.saving / 12))}</b></div>
-                    <div className="flex items-center gap-3"><span className="w-40 text-right">Monthly saving</span><div className="h-3.5 flex-1 rounded bg-emerald-600" style={{ maxWidth: "48%" }} /><b>Rs {number(result.saving / 12)}</b></div>
+                    <div className="flex items-center gap-3"><span className="w-40 text-right">With solar (first-year avg)</span><div className="h-3.5 flex-1 rounded bg-[#f47b16]" style={{ maxWidth: "28%" }} /><b>Rs {number(Math.max(0, monthlyUnits * rate - (segment === "commercial" ? monthly.reduce((s, r) => s + r.saving, 0) / 12 : result.saving / 12)))}</b></div>
+                    <div className="flex items-center gap-3"><span className="w-40 text-right">Monthly saving</span><div className="h-3.5 flex-1 rounded bg-emerald-600" style={{ maxWidth: "48%" }} /><b>Rs {number(segment === "commercial" ? monthly.reduce((s, r) => s + r.saving, 0) / 12 : result.saving / 12)}</b></div>
                   </div>
                 </section>
 
-                {/* Where the money goes */}
-                <section className="rounded-xl border border-slate-200 bg-white p-5">
-                  <h2 className="mb-3 font-serif text-lg font-bold">Where the money goes</h2>
-                  <div className="flex h-6 w-full overflow-hidden rounded-full bg-slate-100">
-                    {costs.map((row) => (
-                      <div key={row[0]} style={{ width: `${(row[2] / result.cost) * 100}%`, backgroundColor: row[4] }} title={`${row[0]}: ${Math.round((row[2] / result.cost) * 100)}%`} />
-                    ))}
-                  </div>
-                  <div className="mt-3 flex flex-wrap gap-4 text-xs text-slate-600">
-                    {costs.map((row) => (
-                      <span key={row[0]} className="flex items-center gap-1.5"><span className="inline-block h-2.5 w-2.5 rounded-sm" style={{ backgroundColor: row[4] }} />{row[0]} <b>{Math.round((row[2] / result.cost) * 100)}%</b></span>
-                    ))}
-                  </div>
-                </section>
+                {/* Where the money goes / Site and impact */}
+                {segment === "commercial" ? (
+                  <section className="rounded-xl border border-slate-200 bg-white p-5">
+                    <h2 className="mb-3 font-serif text-lg font-bold">Site and impact</h2>
+                    <div className="space-y-2 text-sm">
+                      <div className="flex justify-between border-b border-slate-100 pb-2"><span className="text-slate-600">Roof or ground area needed</span><b>about {Math.round(result.kwp / 0.135 / 10) * 10} m² ({number(Math.round(result.kwp / 0.135 * 10.764 / 100) * 100)} sq ft, {(result.kwp / 0.135 * 10.764 / 5445).toFixed(1)} kanal)</b></div>
+                      <div className="flex justify-between border-b border-slate-100 pb-2"><span className="text-slate-600">Share of your yearly units from solar</span><b>{monthlyUnits > 0 ? Math.round((result.used / (monthlyUnits * 12)) * 100) : 0}%</b></div>
+                      <div className="flex justify-between"><span className="text-slate-600">CO₂ avoided in year 1</span><b>about {Math.round(result.annualGeneration * 0.000308)} tonnes</b></div>
+                    </div>
+                  </section>
+                ) : (
+                  <section className="rounded-xl border border-slate-200 bg-white p-5">
+                    <h2 className="mb-3 font-serif text-lg font-bold">Where the money goes</h2>
+                    <div className="flex h-6 w-full overflow-hidden rounded-full bg-slate-100">
+                      {costs.map((row) => (
+                        <div key={row[0]} style={{ width: `${(row[2] / result.cost) * 100}%`, backgroundColor: row[4] }} title={`${row[0]}: ${Math.round((row[2] / result.cost) * 100)}%`} />
+                      ))}
+                    </div>
+                    <div className="mt-3 flex flex-wrap gap-4 text-xs text-slate-600">
+                      {costs.map((row) => (
+                        <span key={row[0]} className="flex items-center gap-1.5"><span className="inline-block h-2.5 w-2.5 rounded-sm" style={{ backgroundColor: row[4] }} />{row[0]} <b>{Math.round((row[2] / result.cost) * 100)}%</b></span>
+                      ))}
+                    </div>
+                  </section>
+                )}
 
                 {/* 25-year Cash Flow: Chart above Table */}
                 <section className="rounded-xl border border-slate-200 bg-white p-5">
@@ -480,14 +520,14 @@ export default function CalculatorPage() {
                       <line x1="48" y1="72" x2="102" y2="72" stroke="#94a3b8" strokeWidth="0.8" />
                       <line x1="48" y1="90" x2="102" y2="90" stroke="#94a3b8" strokeWidth="0.8" />
                       <text x="75" y="125" textAnchor="middle" fontSize="11" fontWeight="700" fill="#172037">PV array {result.kwp.toFixed(2)} kWp</text>
-                      <text x="75" y="139" textAnchor="middle" fontSize="10" fill="#64748b">1 string × {result.panels} panels</text>
+                      <text x="75" y="139" textAnchor="middle" fontSize="10" fill="#64748b">{segment === "commercial" && inverterKw > 50 ? `${Math.ceil(inverterKw / 50)} × ${Math.ceil(result.panels / (15 * Math.ceil(inverterKw / 50)))} strings × 14-15 panels` : result.panels > 15 ? `${Math.ceil(result.panels / (segment === "commercial" ? 19 : 15))} strings × ${Math.floor(result.panels / Math.ceil(result.panels / (segment === "commercial" ? 19 : 15)))}-${Math.ceil(result.panels / Math.ceil(result.panels / (segment === "commercial" ? 19 : 15)))} panels` : `1 string × ${result.panels} panels`}</text>
 
                       {/* Line to DC Isolator */}
                       <line x1="102" y1="81" x2="155" y2="81" stroke="#172037" strokeWidth="1.6" />
                       <line x1="155" y1="81" x2="185" y2="69" stroke="#172037" strokeWidth="1.8" />
                       <line x1="185" y1="81" x2="235" y2="81" stroke="#172037" strokeWidth="1.6" />
                       <text x="170" y="56" textAnchor="middle" fontSize="11" fontWeight="700" fill="#172037">DC isolator</text>
-                      <text x="170" y="100" textAnchor="middle" fontSize="10" fill="#64748b">600 V DC, 20 A</text>
+                      <text x="170" y="100" textAnchor="middle" fontSize="10" fill="#64748b">{segment === "commercial" && inverterKw > 50 ? "1000 V DC, 20 A" : segment === "commercial" && result.panels > 15 && Math.ceil(result.panels / Math.ceil(result.panels / 19)) > 15 ? "1500 V DC, 20 A" : inverterKw > 5 || segment === "commercial" ? "1000 V DC, 20 A" : "600 V DC, 20 A"}</text>
 
                       {/* DC SPD */}
                       <line x1="210" y1="81" x2="210" y2="104" stroke="#172037" strokeWidth="1.4" />
@@ -504,7 +544,7 @@ export default function CalculatorPage() {
                       <line x1="235" y1="108" x2="293" y2="54" stroke="#172037" strokeWidth="1.5" />
                       <text x="250" y="74" fontSize="14" fontWeight="700" fill="#172037">=</text>
                       <text x="275" y="99" fontSize="15" fontWeight="700" fill="#172037">~</text>
-                      <text x="264" y="34" textAnchor="middle" fontSize="11" fontWeight="700" fill="#172037">{inverterKw} kW inverter</text>
+                      <text x="264" y="34" textAnchor="middle" fontSize="11" fontWeight="700" fill="#172037">{segment === "commercial" && inverterKw > 50 ? `${Math.ceil(inverterKw / 50)} × 50 kW inverter` : `${inverterKw} kW inverter`}</text>
                       <text x="264" y="47" textAnchor="middle" fontSize="10" fill="#64748b">{inverterKw <= 5 ? "1-phase 230 V" : "3-phase 400 V"}</text>
 
                       {/* Optional Hybrid Battery */}
@@ -523,7 +563,7 @@ export default function CalculatorPage() {
                       <path d="M372 76 L378 82 M378 76 L372 82" stroke="#172037" strokeWidth="1.4" />
                       <line x1="375" y1="81" x2="435" y2="81" stroke="#172037" strokeWidth="1.6" />
                       <text x="360" y="56" textAnchor="middle" fontSize="11" fontWeight="700" fill="#172037">AC breaker</text>
-                      <text x="360" y="100" textAnchor="middle" fontSize="10" fill="#64748b">{inverterKw <= 5 ? "32 A 2P" : "32 A 3P"}</text>
+                      <text x="360" y="100" textAnchor="middle" fontSize="10" fill="#64748b">{inverterKw <= 5 && segment !== "commercial" ? "32 A 2P" : "100 A 4P"}</text>
 
                       {/* AC SPD */}
                       <line x1="405" y1="81" x2="405" y2="104" stroke="#172037" strokeWidth="1.4" />
@@ -540,10 +580,10 @@ export default function CalculatorPage() {
                       <line x1="445" y1="72" x2="491" y2="72" stroke="#94a3b8" strokeWidth="1.4" />
                       <line x1="445" y1="81" x2="491" y2="81" stroke="#94a3b8" strokeWidth="1.4" />
                       <line x1="445" y1="90" x2="491" y2="90" stroke="#94a3b8" strokeWidth="1.4" />
-                      <text x="468" y="48" textAnchor="middle" fontSize="11" fontWeight="700" fill="#172037">Distribution board</text>
+                      <text x="468" y="48" textAnchor="middle" fontSize="11" fontWeight="700" fill="#172037">{segment === "commercial" ? "Main LT panel" : "Distribution board"}</text>
                       <line x1="468" y1="104" x2="468" y2="144" stroke="#172037" strokeWidth="1.6" />
                       <path d="M463 137 L468 145 L473 137" fill="#172037" />
-                      <text x="468" y="159" textAnchor="middle" fontSize="10" fill="#64748b">Home loads</text>
+                      <text x="468" y="159" textAnchor="middle" fontSize="10" fill="#64748b">{segment === "commercial" ? "Plant loads" : "Home loads"}</text>
 
                       {/* Net Meter */}
                       <line x1="501" y1="81" x2="575" y2="81" stroke="#172037" strokeWidth="1.6" />
@@ -573,36 +613,48 @@ export default function CalculatorPage() {
                   <section className="rounded-xl border border-slate-200 bg-white p-5">
                     <h2 className="mb-3 font-serif text-lg font-bold">String design</h2>
                     <table className="w-full text-sm">
-                      <tbody>
-                        {[
-                          ["Panel", "LONGi LR7-72HVH-645M (example 645 W module)"],
-                          ["Strings", `1 string of ${result.panels} panels (${result.panels} panels in total)`],
-                          ["String voltage, cold morning (Voc at -5 °C)", `${Math.round(result.panels * 57)} V (inverter limit 600 V)`],
-                          ["String voltage, hot noon (Vmp at 70 °C cell)", `${Math.round(result.panels * 39.25)} V (MPPT window 40-560 V)`],
-                          ["String current (Imp / Isc)", "14.51 A / 15.21 A per string, 1 string per MPPT"],
-                          ["Inverter", `${inverterKw} kW ${inverterKw <= 5 ? "single-phase" : "three-phase"} ${systemType === "hybrid" ? "hybrid" : "string"} inverter`],
-                        ].map(([k, v]) => (
-                          <tr key={k} className="border-b border-slate-100"><td className="py-2 text-slate-500">{k}</td><td className="py-2 font-medium text-right">{v}</td></tr>
-                        ))}
-                      </tbody>
+                      {(() => {
+                      const numStrings = result.panels > 15 ? Math.ceil(result.panels / 15) : 1;
+                      const panelsPerString = Math.ceil(result.panels / numStrings);
+                      const is3Phase = inverterKw > 5 || segment === "commercial";
+                      return (
+                        <tbody>
+                          {[
+                            ["Panel", "LONGi LR7-72HVH-645M (example 645 W module)"],
+                            ["Strings", `${numStrings} ${numStrings === 1 ? "string" : "strings"} of ${panelsPerString} panels (${result.panels} panels in total)`],
+                            ["String voltage, cold morning (Voc at -5 °C)", `${Math.round(panelsPerString * 57)} V (inverter limit ${is3Phase ? "1100 V" : "600 V"})`],
+                            ["String voltage, hot noon (Vmp at 70 °C cell)", `${Math.round(panelsPerString * 39.25)} V (MPPT window ${is3Phase ? "140-1000 V" : "40-560 V"})`],
+                            ["String current (Imp / Isc)", `14.51 A / 15.21 A per string`],
+                            ["Inverter", `${inverterKw} kW ${is3Phase ? "three-phase" : "single-phase"} ${systemType === "hybrid" ? "hybrid" : "string"} inverter`],
+                          ].map(([k, v]) => (
+                            <tr key={k} className="border-b border-slate-100"><td className="py-2 text-slate-500">{k}</td><td className="py-2 font-medium text-right">{v}</td></tr>
+                          ))}
+                        </tbody>
+                      );
+                    })()}
                     </table>
                   </section>
                   <section className="rounded-xl border border-slate-200 bg-white p-5">
                     <h2 className="mb-3 font-serif text-lg font-bold">Protection and metering</h2>
-                    <table className="w-full text-sm">
-                      <tbody>
-                        {[
-                          ["DC isolator (per MPPT input)", "600 V DC, 20 A"],
-                          ["DC surge protection", "Type 2 DC, Ucpv ≥ 500 V"],
-                          ["AC breaker (per inverter)", `${inverterKw <= 5 ? "32 A, 2-pole" : "32 A, 3-pole"} (inverter output ~${(inverterKw * 4.34).toFixed(1)} A)`],
-                          ["AC surge protection", "Type 2 AC, 275 V (L-N)"],
-                          ["Earthing", "Frame, structure & inverter bonded to earth pit; IEC 62305"],
-                          ["Metering", "Bidirectional (net) meter installed by the DISCO"],
-                        ].map(([k, v]) => (
-                          <tr key={k} className="border-b border-slate-100"><td className="py-2 text-slate-500">{k}</td><td className="py-2 font-medium text-right">{v}</td></tr>
-                        ))}
-                      </tbody>
-                    </table>
+                    {(() => {
+                      const is3Phase = inverterKw > 5 || segment === "commercial";
+                      return (
+                        <table className="w-full text-sm">
+                          <tbody>
+                            {[
+                              ["DC isolator (per MPPT input)", is3Phase ? "1000 V DC, 20 A" : "600 V DC, 20 A"],
+                              ["DC surge protection", is3Phase ? "Type 2 DC, Ucpv ≥ 900 V" : "Type 2 DC, Ucpv ≥ 500 V"],
+                              ["AC breaker (per inverter)", is3Phase ? `100 A, 4-pole (inverter output ~${(inverterKw * 1.44).toFixed(1)} A)` : `32 A, 2-pole (inverter output ~${(inverterKw * 4.34).toFixed(1)} A)`],
+                              ["AC surge protection", is3Phase ? "Type 2 AC, 3-phase 275 V (L-N)" : "Type 2 AC, 275 V (L-N)"],
+                              ["Earthing", "Frame, structure & inverter bonded to earth pit; IEC 62305"],
+                              ["Metering", "Bidirectional (net) meter installed by the DISCO"],
+                            ].map(([k, v]) => (
+                              <tr key={k} className="border-b border-slate-100"><td className="py-2 text-slate-500">{k}</td><td className="py-2 font-medium text-right">{v}</td></tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      );
+                    })()}
                   </section>
                 </div>
 
@@ -626,37 +678,72 @@ export default function CalculatorPage() {
                 <div className="grid gap-5 lg:grid-cols-2">
                   <section className="rounded-xl border border-slate-200 bg-white p-5">
                     <h2 className="mb-3 font-serif text-lg font-bold">Compare panel layouts</h2>
-                    <table className="w-full text-sm">
-                      <thead><tr className="border-b text-left text-xs text-slate-500"><th className="py-1.5">Layout</th><th>Size</th><th>Units/yr</th><th>Area</th><th>Typical cost</th><th>Payback</th></tr></thead>
-                      <tbody>
-                        {[
-                          ["South, best tilt (chosen)", result.kwp, result.annualGeneration, 34, result.cost, result.payback],
-                          ["South, 10° tilt", result.kwp, result.annualGeneration * 0.93, 30, result.cost, result.payback * 1.07],
-                          ["East-west, 15°", result.kwp * 1.12, result.annualGeneration * 0.95, 26, result.cost * 1.09, result.payback * 1.13],
-                        ].map((row) => (
-                          <tr key={row[0] as string} className="border-b border-slate-100"><td className="py-2">{row[0]}</td><td>{Number(row[1]).toFixed(2)} kWp</td><td>{number(Number(row[2]))}</td><td>{row[3]} m²</td><td>{money(Number(row[4]))}</td><td>{Number(row[5]).toFixed(1)} yrs</td></tr>
-                        ))}
-                      </tbody>
-                    </table>
+                    <div className="overflow-x-auto">
+                      <table className="w-full min-w-[480px] text-sm">
+                        <thead><tr className="border-b text-left text-xs text-slate-500"><th className="py-1.5 pr-3">Layout</th><th className="pr-3">Size</th><th className="pr-3">Units/yr</th><th className="pr-3">Area</th><th className="pr-3">Typical cost</th><th>Payback</th></tr></thead>
+                        <tbody>
+                          {(segment === "commercial" ? [
+                            ["South, best tilt (chosen)", result.kwp, result.annualGeneration, Math.round(result.kwp / 0.135), result.cost, result.payback],
+                            ["South, 10° tilt", Math.round((result.kwp / 0.93) / 0.645) * 0.645, result.annualGeneration * 0.9947, Math.round((Math.round((result.kwp / 0.93) / 0.645) * 0.645) / 0.192), (Math.round((result.kwp / 0.93) / 0.645) * 0.645) * 90000, result.payback * 1.1],
+                            ["East-west, 15°", Math.round((result.kwp / 0.855) / 0.645) * 0.645, result.annualGeneration * 0.9919, Math.round((Math.round((result.kwp / 0.855) / 0.645) * 0.645) / 0.198), (Math.round((result.kwp / 0.855) / 0.645) * 0.645) * 90000, result.payback * 1.2],
+                          ] : [
+                            ["South, best tilt (chosen)", result.kwp, result.annualGeneration, 34, result.cost, result.payback],
+                            ["South, 10° tilt", result.kwp, result.annualGeneration * 0.93, 30, result.cost, result.payback * 1.07],
+                            ["East-west, 15°", result.kwp * 1.12, result.annualGeneration * 0.95, 26, result.cost * 1.09, result.payback * 1.13],
+                          ]).map((row) => (
+                            <tr key={row[0] as string} className="border-b border-slate-100"><td className="py-2 pr-3 whitespace-nowrap">{row[0]}</td><td className="pr-3 whitespace-nowrap">{segment === "commercial" ? Number(row[1]).toFixed(1) : Number(row[1]).toFixed(2)} kWp</td><td className="pr-3 whitespace-nowrap">{number(Number(row[2]))}</td><td className="pr-3 whitespace-nowrap">{row[3]} m²</td><td className="pr-3 whitespace-nowrap">{money(Number(row[4]))}</td><td className="whitespace-nowrap">{Number(row[5]).toFixed(1)} yrs</td></tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
                   </section>
-                  <section className="rounded-xl border border-slate-200 bg-white p-5">
-                    <h2 className="mb-3 font-serif text-lg font-bold">On-grid or hybrid?</h2>
-                    <table className="w-full text-sm">
-                      <thead><tr className="border-b text-left text-xs text-slate-500"><th className="py-1.5">System</th><th>Typical cost</th><th>Yearly saving</th><th>Payback</th><th>Backup</th></tr></thead>
-                      <tbody>
-                        <tr className="border-b"><td className="py-2">On-grid</td><td>{money(onGridTotal)}</td><td>Rs {number(result.annualGeneration * (0.5 * rate + 0.5 * buyback))}</td><td>{(onGridTotal / (result.annualGeneration * (0.5 * rate + 0.5 * buyback))).toFixed(1)} yrs</td><td>None</td></tr>
-                        <tr><td className="py-2">Hybrid + {battery} kWh</td><td>{money(hybridTotal)}</td><td>Rs {number(result.annualGeneration * (0.8 * rate + 0.2 * buyback))}</td><td>{(hybridTotal / (result.annualGeneration * (0.8 * rate + 0.2 * buyback))).toFixed(1)} yrs</td><td>~{(battery * 0.9).toFixed(1)} kWh usable</td></tr>
-                      </tbody>
-                    </table>
-                  </section>
+                  {segment === "commercial" ? (
+                    <section className="rounded-xl border border-slate-200 bg-white p-5">
+                      <h2 className="mb-3 font-serif text-lg font-bold">If electricity prices rise</h2>
+                      <div className="overflow-x-auto">
+                        <table className="w-full min-w-[440px] text-sm">
+                          <thead><tr className="border-b text-left text-xs text-slate-500"><th className="py-1.5 pr-3">Rate rise</th><th className="pr-3">Average yearly saving</th><th className="pr-3">25-year net saving</th><th>Payback</th></tr></thead>
+                        <tbody>
+                          {[0, 0.03, 0.06].map((esc) => {
+                            const usedRev1 = result.used * rate;
+                            const expRev1 = result.exported * buyback;
+                            const total25 = Array.from({ length: 25 }, (_, y) => (usedRev1 * Math.pow(1 + esc, y) + expRev1) * Math.pow(0.996, y) - omAnnual).reduce((a, b) => a + b, 0);
+                            const net25 = total25 - result.cost - Math.ceil(result.kwp / 1.25) * 14000;
+                            const avgYr = total25 / 25 + omAnnual;
+                            return (
+                              <tr key={esc} className="border-b border-slate-100">
+                                <td className="py-2 pr-3 whitespace-nowrap">{Math.round(esc * 100)}% a year{esc === 0 ? " (chosen)" : ""}</td>
+                                <td className="pr-3 whitespace-nowrap">Rs {number(avgYr)}</td>
+                                <td className="pr-3 whitespace-nowrap">Rs {(net25 / 1e7).toFixed(2)} cr</td>
+                                <td className="whitespace-nowrap">{result.payback.toFixed(1)} yrs</td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                      </div>
+                    </section>
+                  ) : (
+                    <section className="rounded-xl border border-slate-200 bg-white p-5">
+                      <h2 className="mb-3 font-serif text-lg font-bold">On-grid or hybrid?</h2>
+                      <table className="w-full text-sm">
+                        <thead><tr className="border-b text-left text-xs text-slate-500"><th className="py-1.5">System</th><th>Typical cost</th><th>Yearly saving</th><th>Payback</th><th>Backup</th></tr></thead>
+                        <tbody>
+                          <tr className="border-b"><td className="py-2">On-grid</td><td>{money(onGridTotal)}</td><td>Rs {number(result.annualGeneration * (0.5 * rate + 0.5 * buyback))}</td><td>{(onGridTotal / (result.annualGeneration * (0.5 * rate + 0.5 * buyback))).toFixed(1)} yrs</td><td>None</td></tr>
+                          <tr><td className="py-2">Hybrid + {battery} kWh</td><td>{money(hybridTotal)}</td><td>Rs {number(result.annualGeneration * (0.8 * rate + 0.2 * buyback))}</td><td>{(hybridTotal / (result.annualGeneration * (0.8 * rate + 0.2 * buyback))).toFixed(1)} yrs</td><td>~{(battery * 0.9).toFixed(1)} kWh usable</td></tr>
+                        </tbody>
+                      </table>
+                    </section>
+                  )}
                 </div>
 
                 {/* Roof layout sketch */}
                 <section className="rounded-xl border border-slate-200 bg-white p-5">
                   <h2 className="mb-3 font-serif text-lg font-bold">Roof layout sketch (seen from above)</h2>
                   {(() => {
-                    const cols = Math.min(5, result.panels);
-                    const rows = Math.ceil(result.panels / 5);
+                    const maxCols = result.panels > 20 ? 14 : 5;
+                    const cols = Math.min(maxCols, result.panels);
+                    const rows = Math.ceil(result.panels / maxCols);
                     const widthM = (cols * 1.16).toFixed(1);
                     const heightM = (rows === 1 ? 2.0 : (rows - 1) * 3.88 + 2.0).toFixed(1);
                     const areaM2 = Math.round(Number(widthM) * Number(heightM));
@@ -674,13 +761,13 @@ export default function CalculatorPage() {
                             <span className="h-px w-2 bg-slate-400" />
                           </div>
                           <div className="flex-1 max-w-md">
-                            <div className="space-y-12 rounded border border-dashed border-slate-300 bg-[#f5f1e8] p-1">
+                            <div className="space-y-6 rounded border border-dashed border-slate-300 bg-[#f5f1e8] p-1">
                               {Array.from({ length: rows }, (_, r) => {
-                                const count = Math.min(5, result.panels - r * 5);
+                                const count = Math.min(maxCols, result.panels - r * maxCols);
                                 return (
-                                  <div key={r} className="grid grid-cols-5 gap-1">
+                                  <div key={r} className="grid gap-1" style={{ gridTemplateColumns: `repeat(${maxCols}, minmax(0, 1fr))` }}>
                                     {Array.from({ length: count }, (_, c) => (
-                                      <div key={c} className="h-20 rounded-[2px] bg-[#172037]" />
+                                      <div key={c} className="h-12 rounded-[2px] bg-[#172037]" />
                                     ))}
                                   </div>
                                 );
