@@ -867,9 +867,19 @@ export default function CalculatorPage() {
                   )}
                 </div>
 
-                {/* Roof layout sketch */}
-                <section className="rounded-xl border border-slate-200 bg-white p-5">
-                  <h2 className="mb-3 font-serif text-lg font-bold">Roof layout sketch (seen from above)</h2>
+                {/* Roof layout sketch (Home & C&I only) / Site and impact (Utility) */}
+                {segment === "utility" ? (
+                  <section className="rounded-xl border border-slate-200 bg-white p-5">
+                    <h2 className="mb-3 font-serif text-lg font-bold">Site and impact</h2>
+                    <div className="space-y-2 text-sm">
+                      <div className="flex justify-between border-b border-slate-100 pb-2"><span className="text-slate-600">Land needed</span><b>about {number(Math.round((result.kwp / 1000) / (utilityTracking === "tracker" ? 0.24 : 0.35)))} acres</b></div>
+                      <div className="flex justify-between border-b border-slate-100 pb-2"><span className="text-slate-600">CO₂ avoided in year 1</span><b>about {number(Math.round(result.annualGeneration * 0.000308))} tonnes</b></div>
+                      <div className="flex justify-between"><span className="text-slate-600">Equivalent homes</span><b>about {number(Math.round(result.annualGeneration / 3600))} homes (using 300 units/month)</b></div>
+                    </div>
+                  </section>
+                ) : (
+                  <section className="rounded-xl border border-slate-200 bg-white p-5">
+                    <h2 className="mb-3 font-serif text-lg font-bold">Roof layout sketch (seen from above)</h2>
                   {(() => {
                     const maxCols = result.panels > 20 ? 14 : 5;
                     const cols = Math.min(maxCols, result.panels);
@@ -917,7 +927,8 @@ export default function CalculatorPage() {
                       </div>
                     );
                   })()}
-                </section>
+                  </section>
+                )}
 
                 {/* PDF & WhatsApp CTA */}
                 <section className="rounded-xl border border-orange-200 bg-white p-5">
