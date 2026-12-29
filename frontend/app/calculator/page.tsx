@@ -87,6 +87,8 @@ export default function CalculatorPage() {
   const [coverage, setCoverage] = useState(100);
   const [losses, setLosses] = useState(14);
   const [layout, setLayout] = useState("south-optimal");
+  const [ciTariff, setCiTariff] = useState("b2");
+  const [sanctionedLoad, setSanctionedLoad] = useState(250);
 
   const handleSegmentChange = (next: "home" | "commercial" | "utility") => {
     setSegment(next);
@@ -293,6 +295,32 @@ export default function CalculatorPage() {
                     <label className="block text-xs font-medium text-slate-600">System size (kWp)<input type="number" min="0.645" step="0.645" value={knownKw} onChange={(e) => setKnownKw(Number(e.target.value))} className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm" /></label>
                   ) : (
                     <label className="block text-xs font-medium text-slate-600">Average monthly units (kWh)<input type="number" min="0" value={monthlyUnits} onChange={(e) => setMonthlyUnits(Number(e.target.value))} className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm" /></label>
+                  )}
+                  {segment === "commercial" && (
+                    <div className="mt-3 space-y-3">
+                      <label className="block text-xs font-medium text-slate-600">
+                        Tariff category
+                        <select
+                          value={ciTariff}
+                          onChange={(e) => {
+                            const id = e.target.value;
+                            setCiTariff(id);
+                            const map: Record<string, number> = { b2: 26.16, b3: 27, b1: 26.03, a2: 35.15 };
+                            setRate(map[id] ?? 26.16);
+                          }}
+                          className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+                        >
+                          <option value="b2">B2 industrial (25-500 kW)</option>
+                          <option value="b3">B3 industrial (11-33 kV)</option>
+                          <option value="b1">B1 industrial (up to 25 kW)</option>
+                          <option value="a2">A-2 commercial (TOU)</option>
+                        </select>
+                      </label>
+                      <label className="block text-xs font-medium text-slate-600">
+                        Sanctioned load (kW)
+                        <input type="number" min="1" value={sanctionedLoad} onChange={(e) => setSanctionedLoad(Number(e.target.value))} className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm" />
+                      </label>
+                    </div>
                   )}
                 </div>
 
