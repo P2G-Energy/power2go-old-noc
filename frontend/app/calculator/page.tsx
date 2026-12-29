@@ -204,9 +204,9 @@ export default function CalculatorPage() {
 
   const omAnnual = segment === "commercial" ? result.cost * 0.016 : 0;
   const cash = Array.from({ length: 26 }, (_, year) => {
-    const grossYear = (result.saving + omAnnual) * (segment === "commercial" ? 1 : 0.99) * Math.pow(0.996, year - 1);
+    const grossYear = (result.saving + omAnnual) * (segment === "commercial" || segment === "utility" ? 1 : 0.99) * Math.pow(segment === "utility" ? 0.995 : 0.996, year - 1);
     const saving = year === 0 ? 0 : grossYear - omAnnual;
-    const replacement = year === 12 ? (segment === "commercial" ? Math.ceil(result.kwp / 1.25) : inverterKw) * 14000 : 0;
+    const replacement = year === 12 && segment !== "utility" ? (segment === "commercial" ? Math.ceil(result.kwp / 1.25) : inverterKw) * 14000 : 0;
     const net = year === 0 ? -result.cost : saving - replacement;
     return { year, saving, replacement, net, cumulative: 0 };
   });
@@ -460,9 +460,10 @@ export default function CalculatorPage() {
                           <tbody>
                             <tr className="border-b border-slate-100"><td className="py-2">Capex (USD/kW)</td><td>{capexLow}</td><td>{capexTyp}</td><td>{capexHigh}</td></tr>
                             <tr className="border-b border-slate-100"><td className="py-2">Capital cost (USD m)</td><td>{((result.kwp * capexLow) / 1e6).toFixed(1)}</td><td>{((result.kwp * capexTyp) / 1e6).toFixed(1)}</td><td>{((result.kwp * capexHigh) / 1e6).toFixed(1)}</td></tr>
+                            <tr className="border-b border-slate-100"><td className="py-2">Capital cost (Rs bn)</td><td>{((result.kwp * capexLow * 276.17) / 1e9).toFixed(1)}</td><td>{((result.kwp * capexTyp * 276.17) / 1e9).toFixed(1)}</td><td>{((result.kwp * capexHigh * 276.17) / 1e9).toFixed(1)}</td></tr>
                             <tr className="border-b border-slate-100"><td className="py-2">LCOE (US cents/kWh)</td><td>{lcoe(capexLow).toFixed(2)} ¢</td><td>{lcoe(capexTyp).toFixed(2)} ¢</td><td>{lcoe(capexHigh).toFixed(2)} ¢</td></tr>
                             <tr className="border-b border-slate-100"><td className="py-2">LCOE (PKR/kWh)</td><td>Rs {((lcoe(capexLow) / 100) * 276.17).toFixed(2)}</td><td>Rs {((lcoe(capexTyp) / 100) * 276.17).toFixed(2)}</td><td>Rs {((lcoe(capexHigh) / 100) * 276.17).toFixed(2)}</td></tr>
-                            <tr className="font-bold"><td className="py-2">Simple payback</td><td>{((result.kwp * capexLow) / revUsd).toFixed(1)} yrs</td><td>{((result.kwp * capexTyp) / revUsd).toFixed(1)} yrs</td><td>{((result.kwp * capexHigh) / revUsd).toFixed(1)} yrs</td></tr>
+                            <tr className="font-bold"><td className="py-2">Project return at {utilityTariffCents.toFixed(2)} ¢</td><td>{((revUsd / (result.kwp * capexLow)) * 100 * 0.81).toFixed(1)}%</td><td>{((revUsd / (result.kwp * capexTyp)) * 100 * 0.75).toFixed(1)}%</td><td>{((revUsd / (result.kwp * capexHigh)) * 100 * 0.66).toFixed(1)}%</td></tr>
                           </tbody>
                         </table>
                       );
@@ -538,7 +539,7 @@ export default function CalculatorPage() {
                         <div key={label as string} className="flex items-center gap-3">
                           <span className="w-48 text-right text-slate-600">{label}</span>
                           <div className="h-3.5 rounded" style={{ width: `${Math.min(100, (Number(val) / 6) * 100)}%`, backgroundColor: color as string }} />
-                          <b>{Number(val).toFixed(2)} ¢</b>
+                          <b className="whitespace-nowrap">{Number(val).toFixed(2)} ¢</b>
                         </div>
                       ))}
                     </div>
@@ -570,13 +571,13 @@ export default function CalculatorPage() {
 
                 {/* 25-year Cash Flow: Chart above Table */}
                 <section className="rounded-xl border border-slate-200 bg-white p-5">
-                  <h2 className="mb-3 font-serif text-lg font-bold">25-year cash flow (Rs, typical cost)</h2>
+                  <h2 className="mb-3 font-serif text-lg font-bold">{segment === "utility" ? "Cash flow at the tested tariff" : "25-year cash flow (Rs, typical cost)"}</h2>
                   <div className="h-64 w-full">
                     <ResponsiveContainer width="100%" height="100%">
-                      <BarChart data={cash.map((r) => ({ year: r.year, neg: r.cumulative < 0 ? Number((r.cumulative / 100000).toFixed(2)) : 0, pos: r.cumulative >= 0 ? Number((r.cumulative / 100000).toFixed(2)) : 0 }))} margin={{ top: 10, right: 12, left: 0, bottom: 0 }}>
+                      <BarChart data={cash.map((r) => ({ year: r.year, neg: r.cumulative < 0 ? Number((r.cumulative / (segment === "utility" ? 276.17 * 1e6 : 100000)).toFixed(2)) : 0, pos: r.cumulative >= 0 ? Number((r.cumulative / (segment === "utility" ? 276.17 * 1e6 : 100000)).toFixed(2)) : 0 }))} margin={{ top: 10, right: 12, left: 0, bottom: 0 }}>
                         <CartesianGrid strokeDasharray="3 3" vertical={false} />
                         <XAxis dataKey="year" tick={{ fontSize: 11 }} ticks={[0, 5, 10, 15, 20, 25]} />
-                        <YAxis tick={{ fontSize: 11 }} unit="L" />
+                        <YAxis tick={{ fontSize: 11 }} unit={segment === "utility" ? "M" : "L"} />
                         <Tooltip />
                         <Legend />
                         <ReferenceLine y={0} stroke="#334155" />
@@ -586,23 +587,114 @@ export default function CalculatorPage() {
                     </ResponsiveContainer>
                   </div>
                   <div className="overflow-x-auto">
-                    <table className="w-full min-w-[580px] text-sm">
-                      <thead><tr className="border-b text-left text-slate-500"><th className="py-2">Year</th><th>Saving</th><th>Replacement</th><th>Net cash</th><th>Cumulative</th></tr></thead>
-                      <tbody>
-                        {cash.filter((r) => [0, 1, 5, 10, 12, 15, 20, 25].includes(r.year)).map((r) => (
-                          <tr key={r.year} className="border-b border-slate-100"><td className="py-1.5">{r.year}</td><td>{r.saving ? number(r.saving) : "-"}</td><td>{r.year === 0 ? `${number(-result.cost)} (system)` : r.replacement ? `-${number(r.replacement)}` : "-"}</td><td>{number(r.net)}</td><td>{number(r.cumulative)}</td></tr>
-                        ))}
-                      </tbody>
-                    </table>
+                    {segment === "utility" ? (
+                      <table className="w-full min-w-[580px] text-sm">
+                        <thead><tr className="border-b text-left text-slate-500"><th className="py-2">Year</th><th>Revenue less O&amp;M (USD m)</th><th>Net cash (USD m)</th><th>Cumulative (USD m)</th></tr></thead>
+                        <tbody>
+                          {cash.filter((r) => [0, 1, 5, 10, 15, 20, 25].includes(r.year)).map((r) => (
+                            <tr key={r.year} className="border-b border-slate-100">
+                              <td className="py-1.5">{r.year}</td>
+                              <td>{r.saving ? (r.saving / (276.17 * 1e6)).toFixed(2) : "-"}</td>
+                              <td>{r.year === 0 ? `${(r.net / (276.17 * 1e6)).toFixed(2)} (capex)` : (r.net / (276.17 * 1e6)).toFixed(2)}</td>
+                              <td>{(r.cumulative / (276.17 * 1e6)).toFixed(1)}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    ) : (
+                      <table className="w-full min-w-[580px] text-sm">
+                        <thead><tr className="border-b text-left text-slate-500"><th className="py-2">Year</th><th>Saving</th><th>Replacement</th><th>Net cash</th><th>Cumulative</th></tr></thead>
+                        <tbody>
+                          {cash.filter((r) => [0, 1, 5, 10, 12, 15, 20, 25].includes(r.year)).map((r) => (
+                            <tr key={r.year} className="border-b border-slate-100"><td className="py-1.5">{r.year}</td><td>{r.saving ? number(r.saving) : "-"}</td><td>{r.year === 0 ? `${number(-result.cost)} (system)` : r.replacement ? `-${number(r.replacement)}` : "-"}</td><td>{number(r.net)}</td><td>{number(r.cumulative)}</td></tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    )}
                   </div>
                   <p className="mt-3 text-xs text-slate-500">Typical cost in year 0, output degradation of 0.4% annually after year 1, and one inverter replacement in year 12.</p>
                 </section>
 
                 {/* System Design: Single-Line Diagram */}
                 <section className="rounded-xl border border-slate-200 bg-white p-5">
-                  <h2 className="mb-1 font-serif text-lg font-bold">System design: single-line diagram</h2>
-                  <p className="mb-3 text-[11px] text-slate-500">Single-line diagram: {systemType === "hybrid" ? "hybrid" : "on-grid"} solar system. Simplified, not to scale. Symbols after IEC 60617.</p>
+                  <h2 className="mb-1 font-serif text-lg font-bold">{segment === "utility" ? "Plant design: single-line diagram" : "System design: single-line diagram"}</h2>
+                  <p className="mb-3 text-[11px] text-slate-500">{segment === "utility" ? `Single-line diagram: utility-scale solar plant (one of ${Math.max(1, Math.round(utilityMw / 3.2))} power blocks shown). Simplified, not to scale. Symbols after IEC 60617.` : `Single-line diagram: ${systemType === "hybrid" ? "hybrid" : "on-grid"} solar system. Simplified, not to scale. Symbols after IEC 60617.`}</p>
                   <div className="overflow-x-auto rounded-lg border border-slate-100 bg-white p-3">
+                    {segment === "utility" ? (
+                      <svg viewBox="0 0 960 185" className="w-full min-w-[760px]" role="img" aria-label="Utility-scale single-line diagram">
+                        {/* PV Strings */}
+                        <rect x="20" y="54" width="52" height="52" fill="#f1f5f9" stroke="#172037" strokeWidth="1.8" />
+                        <line x1="20" y1="106" x2="72" y2="54" stroke="#172037" strokeWidth="1.4" />
+                        <text x="46" y="124" textAnchor="middle" fontSize="10.5" fontWeight="700" fill="#172037">PV strings</text>
+                        <text x="46" y="137" textAnchor="middle" fontSize="9.5" fill="#64748b">26 panels, 1500 V DC</text>
+
+                        {/* String Fuses */}
+                        <line x1="72" y1="80" x2="112" y2="80" stroke="#172037" strokeWidth="1.6" />
+                        <line x1="112" y1="80" x2="140" y2="69" stroke="#172037" strokeWidth="1.8" />
+                        <line x1="140" y1="80" x2="180" y2="80" stroke="#172037" strokeWidth="1.6" />
+                        <text x="126" y="56" textAnchor="middle" fontSize="10.5" fontWeight="700" fill="#172037">String fuses</text>
+                        <text x="126" y="100" textAnchor="middle" fontSize="9.5" fill="#64748b">DC combiner</text>
+
+                        {/* Inverters */}
+                        <rect x="180" y="54" width="54" height="52" fill="#ffffff" stroke="#172037" strokeWidth="1.8" />
+                        <line x1="180" y1="106" x2="234" y2="54" stroke="#172037" strokeWidth="1.4" />
+                        <text x="194" y="73" fontSize="13" fontWeight="700" fill="#172037">=</text>
+                        <text x="218" y="97" fontSize="14" fontWeight="700" fill="#172037">~</text>
+                        <text x="207" y="34" textAnchor="middle" fontSize="10.5" fontWeight="700" fill="#172037">~10 × 320 kW</text>
+                        <text x="207" y="47" textAnchor="middle" fontSize="9.5" fill="#64748b">string inverters, 800 V AC</text>
+
+                        {/* LV Breaker */}
+                        <line x1="234" y1="80" x2="268" y2="80" stroke="#172037" strokeWidth="1.6" />
+                        <line x1="268" y1="80" x2="294" y2="69" stroke="#172037" strokeWidth="1.8" />
+                        <line x1="294" y1="80" x2="328" y2="80" stroke="#172037" strokeWidth="1.6" />
+                        <text x="281" y="56" textAnchor="middle" fontSize="10.5" fontWeight="700" fill="#172037">LV breaker</text>
+                        <text x="281" y="100" textAnchor="middle" fontSize="9.5" fill="#64748b">800 V AC</text>
+
+                        {/* Block Transformer */}
+                        <circle cx="348" cy="80" r="18" fill="none" stroke="#172037" strokeWidth="1.6" />
+                        <circle cx="370" cy="80" r="18" fill="none" stroke="#172037" strokeWidth="1.6" />
+                        <text x="359" y="52" textAnchor="middle" fontSize="9.5" fontWeight="700" fill="#172037">Block transformer</text>
+                        <text x="359" y="114" textAnchor="middle" fontSize="9.5" fill="#64748b">0.8/33 kV, 3.2 MVA</text>
+
+                        {/* 33 kV Breaker */}
+                        <line x1="388" y1="80" x2="424" y2="80" stroke="#172037" strokeWidth="1.6" />
+                        <line x1="424" y1="80" x2="450" y2="69" stroke="#172037" strokeWidth="1.8" />
+                        <line x1="450" y1="80" x2="486" y2="80" stroke="#172037" strokeWidth="1.6" />
+                        <text x="442" y="56" textAnchor="middle" fontSize="9.5" fontWeight="700" fill="#172037">33 kV breaker</text>
+                        <text x="437" y="100" textAnchor="middle" fontSize="9.5" fill="#64748b">ring main unit</text>
+
+                        {/* 33 kV Collector Bus */}
+                        <rect x="486" y="48" width="8" height="64" fill="#172037" />
+                        <text x="490" y="38" textAnchor="middle" fontSize="10.5" fontWeight="700" fill="#172037">33 kV collector bus</text>
+                        <text x="490" y="128" textAnchor="middle" fontSize="9.5" fill="#64748b">{Math.max(1, Math.round(utilityMw / 3.2))} blocks join here</text>
+
+                        {/* Main Transformer */}
+                        <line x1="494" y1="80" x2="540" y2="80" stroke="#172037" strokeWidth="1.6" />
+                        <circle cx="558" cy="80" r="18" fill="none" stroke="#172037" strokeWidth="1.6" />
+                        <circle cx="580" cy="80" r="18" fill="none" stroke="#172037" strokeWidth="1.6" />
+                        <text x="569" y="52" textAnchor="middle" fontSize="10.5" fontWeight="700" fill="#172037">Main transformer</text>
+                        <text x="569" y="114" textAnchor="middle" fontSize="9.5" fill="#64748b">33/132 kV</text>
+
+                        {/* 132 kV Breaker */}
+                        <line x1="598" y1="80" x2="638" y2="80" stroke="#172037" strokeWidth="1.6" />
+                        <line x1="638" y1="80" x2="664" y2="69" stroke="#172037" strokeWidth="1.8" />
+                        <line x1="664" y1="80" x2="710" y2="80" stroke="#172037" strokeWidth="1.6" />
+                        <text x="651" y="56" textAnchor="middle" fontSize="10.5" fontWeight="700" fill="#172037">132 kV breaker</text>
+                        <text x="651" y="100" textAnchor="middle" fontSize="9.5" fill="#64748b">switchyard</text>
+
+                        {/* Revenue Metering */}
+                        <circle cx="732" cy="80" r="22" fill="#ffffff" stroke="#172037" strokeWidth="1.8" />
+                        <text x="732" y="78" textAnchor="middle" fontSize="10" fontWeight="700" fill="#172037">kWh</text>
+                        <text x="732" y="91" textAnchor="middle" fontSize="11" fontWeight="700" fill="#f47b16">⇄</text>
+                        <text x="732" y="118" textAnchor="middle" fontSize="9.5" fill="#64748b">Revenue metering</text>
+
+                        {/* NTDC / DISCO Grid */}
+                        <line x1="754" y1="80" x2="830" y2="80" stroke="#172037" strokeWidth="1.6" />
+                        <path d="M838 108 L851 50 L864 108 M841 65 L861 65 M836 82 L866 82 M842 92 L860 72 M860 92 L842 72" stroke="#172037" strokeWidth="1.6" fill="none" />
+                        <text x="851" y="124" textAnchor="middle" fontSize="10.5" fontWeight="700" fill="#172037">NTDC / DISCO grid</text>
+                        <text x="851" y="137" textAnchor="middle" fontSize="9.5" fill="#64748b">132 kV</text>
+                      </svg>
+                    ) : (
                     <svg viewBox="0 0 880 220" className="w-full min-w-[680px]" role="img" aria-label="Single-line diagram">
                       {/* Sun arrows */}
                       <path d="M22 40 L38 56 M34 34 L50 50" stroke="#f47b16" strokeWidth="2" strokeLinecap="round" />
@@ -700,10 +792,30 @@ export default function CalculatorPage() {
                       <text x="795" y="125" textAnchor="middle" fontSize="11" fontWeight="700" fill="#172037">DISCO grid</text>
                       <text x="795" y="139" textAnchor="middle" fontSize="10" fill="#64748b">{inverterKw <= 5 ? "230 V, 50 Hz" : "400 V, 50 Hz"}</text>
                     </svg>
+                    )}
                   </div>
                 </section>
 
-                {/* String Design & Protection */}
+                {/* String Design & Protection / Plant configuration (Utility) */}
+                {segment === "utility" ? (
+                  <section className="rounded-xl border border-slate-200 bg-white p-5">
+                    <h2 className="mb-3 font-serif text-lg font-bold">Plant configuration</h2>
+                    <table className="w-full text-sm">
+                      <tbody>
+                        {[
+                          ["Panels", `${number(result.panels)} × 645 W (${(result.kwp / 1000).toFixed(1)} MWp)`],
+                          ["Strings", `${number(Math.ceil(result.panels / 26))} strings of 26 panels, 1500 V DC system (Voc 1,483 V at -5 °C)`],
+                          ["Inverters", `about ${Math.max(1, Math.round((utilityMw * 1000) / 320))} string inverters of about 320 kW (or central inverters)`],
+                          ["Power blocks", `${Math.max(1, Math.round(utilityMw / 3.2))} blocks of about 3.2 MVA, each with a 0.8/33 kV step-up transformer`],
+                          ["Collection", "33 kV cable ring to the plant substation"],
+                          ["Grid connection", "33/132 kV substation and 132 kV switchyard with revenue metering (depends on the NTDC/DISCO grid study)"],
+                        ].map(([k, v]) => (
+                          <tr key={k} className="border-b border-slate-100"><td className="py-2 font-medium text-slate-600">{k}</td><td className="py-2 text-right text-slate-800">{v}</td></tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </section>
+                ) : (
                 <div className="grid gap-5 lg:grid-cols-2">
                   <section className="rounded-xl border border-slate-200 bg-white p-5">
                     <h2 className="mb-3 font-serif text-lg font-bold">String design</h2>
@@ -752,6 +864,7 @@ export default function CalculatorPage() {
                     })()}
                   </section>
                 </div>
+                )}
 
                 {/* 12-item Bill of Quantities */}
                 <section className="rounded-xl border border-slate-200 bg-white p-5">
@@ -775,13 +888,15 @@ export default function CalculatorPage() {
                     <>
                       <section className="rounded-xl border border-slate-200 bg-white p-5">
                         <h2 className="mb-3 font-serif text-lg font-bold">Fixed tilt or tracker?</h2>
-                        <table className="w-full text-sm">
-                          <thead><tr className="border-b text-left text-xs text-slate-500"><th className="py-1.5">Option</th><th>Energy/yr</th><th>Capital cost</th><th>LCOE</th></tr></thead>
-                          <tbody>
-                            <tr className="border-b border-slate-100"><td className="py-2">Fixed tilt{utilityTracking === "fixed" ? " (chosen)" : ""}</td><td>{((result.annualGeneration / (utilityTracking === "tracker" ? 1.243 : 1)) / 1e6).toFixed(1)} GWh</td><td>USD {((result.kwp * 600) / 1e6).toFixed(1)} m</td><td>{(((result.kwp * 600 * 0.11017 + result.kwp * 10.95) / ((result.annualGeneration / (utilityTracking === "tracker" ? 1.243 : 1)) * 0.9715)) * 100).toFixed(2)} ¢</td></tr>
-                            <tr><td className="py-2">Single-axis tracker{utilityTracking === "tracker" ? " (chosen)" : ""}</td><td>{(((result.annualGeneration / (utilityTracking === "tracker" ? 1.243 : 1)) * 1.243) / 1e6).toFixed(1)} GWh</td><td>USD {((result.kwp * 650) / 1e6).toFixed(1)} m</td><td>{(((result.kwp * 650 * 0.11017 + result.kwp * 12) / (((result.annualGeneration / (utilityTracking === "tracker" ? 1.243 : 1)) * 1.243) * 0.9715)) * 100).toFixed(2)} ¢</td></tr>
-                          </tbody>
-                        </table>
+                        <div className="overflow-x-auto">
+                          <table className="w-full min-w-[460px] text-sm">
+                            <thead><tr className="border-b text-left text-xs text-slate-500"><th className="py-1.5 pr-2">Mounting</th><th className="pr-2">Energy yr 1</th><th className="pr-2">CF</th><th className="pr-2">Capital cost</th><th className="pr-2">LCOE</th><th className="pr-2">Return</th><th>Land</th></tr></thead>
+                            <tbody>
+                              <tr className="border-b border-slate-100"><td className="py-2 pr-2 whitespace-nowrap">Fixed tilt{utilityTracking === "fixed" ? " (chosen)" : ""}</td><td className="pr-2 whitespace-nowrap">{((result.annualGeneration / (utilityTracking === "tracker" ? 1.243 : 1)) / 1e6).toFixed(1)} GWh</td><td className="pr-2">24.0%</td><td className="pr-2 whitespace-nowrap">USD {((result.kwp * 600) / 1e6).toFixed(1)} m</td><td className="pr-2 whitespace-nowrap">{(((result.kwp * 600 * 0.11017 + result.kwp * 10.95) / ((result.annualGeneration / (utilityTracking === "tracker" ? 1.243 : 1)) * 0.9715)) * 100).toFixed(2)} ¢</td><td className="pr-2">6.3%</td><td className="whitespace-nowrap">{number(Math.round((result.kwp / 1000) / 0.35))} acres</td></tr>
+                              <tr><td className="py-2 pr-2 whitespace-nowrap">Single-axis tracker{utilityTracking === "tracker" ? " (chosen)" : ""}</td><td className="pr-2 whitespace-nowrap">{(((result.annualGeneration / (utilityTracking === "tracker" ? 1.243 : 1)) * 1.243) / 1e6).toFixed(1)} GWh</td><td className="pr-2">29.8%</td><td className="pr-2 whitespace-nowrap">USD {((result.kwp * 650) / 1e6).toFixed(1)} m</td><td className="pr-2 whitespace-nowrap">{(((result.kwp * 650 * 0.11017 + result.kwp * 12) / (((result.annualGeneration / (utilityTracking === "tracker" ? 1.243 : 1)) * 1.243) * 0.9715)) * 100).toFixed(2)} ¢</td><td className="pr-2">8.2%</td><td className="whitespace-nowrap">{number(Math.round((result.kwp / 1000) / 0.24))} acres</td></tr>
+                            </tbody>
+                          </table>
+                        </div>
                       </section>
                       <section className="rounded-xl border border-slate-200 bg-white p-5">
                         <h2 className="mb-3 font-serif text-lg font-bold">LCOE sensitivity (US cents per unit)</h2>
@@ -789,10 +904,10 @@ export default function CalculatorPage() {
                           <thead><tr className="border-b text-left text-xs text-slate-500"><th className="py-1.5">WACC</th><th>Low capex</th><th>Typical capex</th><th>High capex</th></tr></thead>
                           <tbody>
                             {[
-                              [0.06, 0.07823],
-                              [0.08, 0.09368],
+                              [0.06, 0.0787],
+                              [0.08, 0.0940],
                               [0.10, 0.11017],
-                              [0.12, 0.12750],
+                              [0.12, 0.1272],
                             ].map(([wacc, crf]) => {
                               const omUsd = result.kwp * (utilityTracking === "tracker" ? 12 : 10.95);
                               const l = (c: number) => (((result.kwp * (c + (utilityTracking === "tracker" ? 50 : 0)) * crf + omUsd) / (result.annualGeneration * 0.9715)) * 100).toFixed(2);
