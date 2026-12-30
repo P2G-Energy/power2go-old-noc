@@ -10,7 +10,7 @@ import autoTable from "jspdf-autotable";
 const cities: Record<string, { lat: number; lon: number; fallback: number }> = {"Abbottabad":{"lat":34.15,"lon":73.21,"fallback":1608},"Bahawalpur":{"lat":29.4,"lon":71.68,"fallback":1717},"Chitral":{"lat":35.85,"lon":71.79,"fallback":1738},"Dera Ghazi Khan":{"lat":30.05,"lon":70.63,"fallback":1676},"Dera Ismail Khan":{"lat":31.83,"lon":70.9,"fallback":1629},"Faisalabad":{"lat":31.42,"lon":73.08,"fallback":1641},"Gilgit":{"lat":35.92,"lon":74.31,"fallback":1775},"Gujranwala":{"lat":32.16,"lon":74.19,"fallback":1597},"Gujrat":{"lat":32.57,"lon":74.08,"fallback":1583},"Gwadar":{"lat":25.13,"lon":62.32,"fallback":1781},"Hyderabad":{"lat":25.4,"lon":68.37,"fallback":1731},"Islamabad":{"lat":33.68,"lon":73.05,"fallback":1598},"Jhang":{"lat":31.27,"lon":72.32,"fallback":1647},"Jhelum":{"lat":32.93,"lon":73.73,"fallback":1591},"Karachi":{"lat":24.86,"lon":67.01,"fallback":1719},"Kasur":{"lat":31.12,"lon":74.45,"fallback":1626},"Kohat":{"lat":33.59,"lon":71.44,"fallback":1597},"Lahore":{"lat":31.55,"lon":74.34,"fallback":1607},"Larkana":{"lat":27.56,"lon":68.21,"fallback":1711},"Mardan":{"lat":34.2,"lon":72.04,"fallback":1596},"Mianwali":{"lat":32.58,"lon":71.54,"fallback":1617},"Mingora (Swat)":{"lat":34.77,"lon":72.36,"fallback":1571},"Mirpur Khas":{"lat":25.53,"lon":69.01,"fallback":1720},"Multan":{"lat":30.2,"lon":71.47,"fallback":1684},"Muzaffarabad":{"lat":34.37,"lon":73.47,"fallback":1565},"Nawabshah":{"lat":26.24,"lon":68.41,"fallback":1739},"Okara":{"lat":30.81,"lon":73.45,"fallback":1648},"Peshawar":{"lat":34.01,"lon":71.58,"fallback":1581},"Quetta":{"lat":30.18,"lon":67,"fallback":1846},"Rahim Yar Khan":{"lat":28.42,"lon":70.3,"fallback":1742},"Rawalpindi":{"lat":33.6,"lon":73.04,"fallback":1601},"Sahiwal":{"lat":30.67,"lon":73.11,"fallback":1661},"Sargodha":{"lat":32.08,"lon":72.67,"fallback":1614},"Sheikhupura":{"lat":31.71,"lon":73.98,"fallback":1619},"Sialkot":{"lat":32.49,"lon":74.53,"fallback":1584},"Skardu":{"lat":35.3,"lon":75.63,"fallback":1895},"Sukkur":{"lat":27.71,"lon":68.85,"fallback":1716},"Turbat":{"lat":26,"lon":63.04,"fallback":1785}};
 
 const INV_SIZES = [3, 4, 5, 6, 8, 10, 12, 15, 20, 25, 30, 40, 50, 60, 80, 100, 125, 150, 200, 250];
-const INV_SIZES_CI = [10, 15, 20, 25, 50, 100, 125, 150, 200, 250];
+const INV_SIZES_CI = [3, 4, 5, 6, 8, 10, 15, 20, 25, 50, 100, 125, 150, 200, 250];
 const pickInverterKw = (kwp: number, isCi = false) => (isCi ? INV_SIZES_CI : INV_SIZES).find((s) => s >= kwp / 1.25) ?? Math.ceil(kwp);
 
 const money = (value: number) => `Rs ${(value / 100000).toFixed(value >= 1000000 ? 1 : 2)} lakh`;
@@ -29,27 +29,688 @@ type CalcResult = {
   payback: number;
 };
 
-function downloadEstimatePdf(result: CalcResult, city: string, systemType: string, customerName?: string) {
+async function downloadEstimatePdf(
+  result: CalcResult,
+  city: string,
+  systemType: string,
+  customerName?: string,
+  options?: {
+    monthlyUnits?: number;
+    rate?: number;
+    buyback?: number;
+    selfUse?: number;
+    battery?: number;
+    pvYield?: number;
+    seasonalityWeights?: number[];
+    net25?: number;
+    segment?: "home" | "commercial" | "utility";
+    utilityMw?: number;
+    utilityTracking?: "fixed" | "tracker";
+    coverage?: number;
+  }
+) {
   const pdf = new jsPDF({ unit: "mm", format: "a4" });
+  const navy = [6, 78, 59] as [number, number, number]; // Power2Go dark green
   const orange = [244, 123, 22] as [number, number, number];
-  pdf.setFont("helvetica", "bold"); pdf.setFontSize(20); pdf.setTextColor(23, 32, 55);
-  pdf.text(customerName ? `P2G Solar Estimate — ${customerName}` : "P2G Solar Estimate", 18, 20);
-  pdf.setFontSize(10); pdf.setTextColor(...orange); pdf.text(`${city} | ${systemType} | Tentative estimate`, 18, 28);
-  pdf.setTextColor(70, 80, 95); pdf.text("Planning estimate - final design must be checked by a licensed engineer.", 18, 35);
-  autoTable(pdf, { startY: 43, head: [["Metric", "Estimate"]], body: [["System size", `${result.kwp.toFixed(2)} kWp`], ["Panels", `${result.panels} x 645 W`], ["Yearly generation", `${number(result.annualGeneration)} kWh`], ["Used / exported", `${number(result.used)} / ${number(result.exported)} kWh`], ["Typical cost", `Rs ${number(result.cost)}`], ["First-year saving", `Rs ${number(result.saving)}`], ["Simple payback", `${result.payback.toFixed(1)} years`]], theme: "grid", headStyles: { fillColor: orange } });
-  pdf.addPage(); pdf.setFontSize(16); pdf.setTextColor(23, 32, 55); pdf.text("Monthly energy and cost breakdown", 18, 20);
-  const monthly = monthNames.map((month, index) => { const generated = result.annualGeneration * seasonality[index] / seasonality.reduce((a, b) => a + b, 0); return [month, number(generated), number(generated * 0.5), number(generated * 0.5), `Rs ${number(generated * 0.5 * 41.62 + generated * 0.5 * 8.13)}`]; });
-  autoTable(pdf, { startY: 28, head: [["Month", "Generated", "Used", "Exported", "Saving"]], body: monthly, theme: "striped", headStyles: { fillColor: orange } });
-  const y = (pdf as jsPDF & { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 120;
-  autoTable(pdf, { startY: y + 12, head: [["Cost item", "Typical amount"]], body: [["Solar panels", `Rs ${number(result.kwp * 41200)}`], ["Elevated structure", `Rs ${number(result.kwp * 22000)}`], ["Inverter", `Rs ${number(result.kwp * (systemType === "hybrid" ? 33300 : 20000))}`], ["Cables, protection and installation", `Rs ${number(result.kwp * 21900)}`], ["Earthing and transport", "Rs 50,000"], ["Total", `Rs ${number(result.cost)}`]], theme: "grid", headStyles: { fillColor: orange } });
+  const lightBg = [244, 249, 246] as [number, number, number];
+  const pageW = pdf.internal.pageSize.getWidth();
+  const pageH = pdf.internal.pageSize.getHeight();
+  const refCode = `P2G-${new Date().toISOString().slice(0, 10).replace(/-/g, "")}`;
+  const dateStr = new Date().toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
+  const invKw = pickInverterKw(result.kwp);
+  const kwpStr = (Math.floor(result.kwp * 100) / 100).toFixed(2);
+  const rateVal = options?.rate ?? 47.69;
+  const buybackVal = options?.buyback ?? 8.13;
+  const selfUseVal = options?.selfUse ?? (systemType === "hybrid" ? 80 : 50);
+  const batteryVal = options?.battery ?? 25;
+  const monthlyUnitsVal = options?.monthlyUnits ?? 2500;
+  const pvYieldVal = options?.pvYield ?? 1719;
+  const weights = options?.seasonalityWeights?.length === 12 ? options.seasonalityWeights : seasonality;
+  const totalWeight = weights.reduce((a, b) => a + b, 0);
+
+  let logoDataUrl: string | null = null;
+  let logoRatio = 3.5;
+  try {
+    const res = await fetch("/logo.png");
+    if (res.ok) {
+      const blob = await res.blob();
+      logoDataUrl = await new Promise<string>((resolve) => {
+        const reader = new FileReader();
+        reader.onloadend = () => resolve(String(reader.result || ""));
+        reader.readAsDataURL(blob);
+      });
+      const img = new Image();
+      img.src = logoDataUrl;
+      await new Promise((r) => { img.onload = r; img.onerror = r; });
+      if (img.naturalWidth && img.naturalHeight) {
+        logoRatio = img.naturalWidth / img.naturalHeight;
+      }
+    }
+  } catch {
+    logoDataUrl = null;
+  }
+
+  const drawHeader = (pageNum: number, totalPages: number) => {
+    pdf.setFillColor(...orange);
+    pdf.rect(0, 24, pageW, 1.2, "F");
+    const logoH = 8;
+    const logoW = Math.min(38, logoH * logoRatio);
+    if (logoDataUrl) {
+      pdf.addImage(logoDataUrl, "PNG", 14, 8, logoW, logoH);
+    }
+    const titleX = logoDataUrl ? 14 + logoW + 6 : 14;
+    pdf.setFont("helvetica", "bold");
+    pdf.setFontSize(15);
+    pdf.setTextColor(...navy);
+    pdf.text("P2G Solar Calculator", titleX, 11);
+    pdf.setFontSize(8.5);
+    pdf.setTextColor(...orange);
+    const segLabel = options?.segment === "commercial" ? "C&I · COMMERCIAL & INDUSTRIAL" : options?.segment === "utility" ? "UTILITY-SCALE · LCOE SCREENING" : "HOME / RESIDENTIAL";
+    pdf.text(`${segLabel}  ·  TENTATIVE ESTIMATE`, titleX, 17.5);
+    pdf.setFont("helvetica", "normal");
+    pdf.setFontSize(8);
+    pdf.setTextColor(90, 100, 115);
+    pdf.text(`Ref. ${refCode}`, pageW - 14, 9, { align: "right" });
+    pdf.text(dateStr, pageW - 14, 14, { align: "right" });
+    pdf.text("power2go.pk", pageW - 14, 19, { align: "right" });
+
+    // Footer
+    pdf.setDrawColor(225, 230, 235);
+    pdf.line(14, pageH - 12, pageW - 14, pageH - 12);
+    pdf.setFontSize(8);
+    pdf.setTextColor(90, 100, 115);
+    pdf.text("Power2Go  ·  NOC Solar Calculator  ·  Planning estimate", 14, pageH - 5.5);
+    pdf.text(`Page ${pageNum} of ${totalPages}`, pageW - 14, pageH - 5.5, { align: "right" });
+  };
+
+  const sectionTitle = (title: string, y: number) => {
+    pdf.setFillColor(...orange);
+    pdf.rect(14, y - 4, 2, 5.5, "F");
+    pdf.setFont("helvetica", "bold");
+    pdf.setFontSize(13.5);
+    pdf.setTextColor(...navy);
+    pdf.text(title, 18.5, y);
+  };
+
+  const totalPages = 10;
+
+  // PAGE 1: Summary, KPIs, Monthly Bill, System at a Glance
+  drawHeader(1, totalPages);
+  sectionTitle("Summary", 34);
+  autoTable(pdf, {
+    startY: 38,
+    margin: { left: 14, right: 14 },
+    body: [
+      ["Prepared for", customerName || "—"],
+      ["Location", city],
+      ["System", `${kwpStr} kWp ${systemType}${systemType === "hybrid" ? ` with ${batteryVal} kWh battery` : ""}: ${result.panels} × 645 W panels, ${invKw} kW inverter, facing south`],
+    ],
+    theme: "grid",
+    styles: { fontSize: 9.5, cellPadding: 3 },
+    columnStyles: { 0: { fontStyle: "bold", fillColor: [249, 248, 244], cellWidth: 42 } },
+  });
+
+  // 4 KPI Cards
+  const cardY = 69;
+  const cardW = (pageW - 28 - 6) / 2;
+  const seg = options?.segment ?? "home";
+  const isCi = seg === "commercial";
+  const isUtil = seg === "utility";
+  const utilMw = options?.utilityMw ?? 50;
+  const utilTrack = options?.utilityTracking ?? "fixed";
+  const lcoeCents = ((result.cost / 276.17 * 0.11017 + result.kwp * (utilTrack === "tracker" ? 12 : 10.95)) / (result.annualGeneration * 0.9715)) * 100;
+  const cards = isUtil
+    ? [
+        ["PLANT SIZE", `${(result.kwp / 1000).toFixed(1)} MWp`, `${utilMw} MWac at DC/AC 1.3, ${number(result.panels)} panels`],
+        ["ENERGY PER YEAR", `${(result.annualGeneration / 1e6).toFixed(1)} GWh`, `capacity factor ${((result.annualGeneration / (utilMw * 1000 * 8760)) * 100).toFixed(1)}%`],
+        ["CAPITAL COST", `USD ${(result.cost / (276.17 * 1e6)).toFixed(1)} m`, `Rs ${number(result.cost / 1e7)} cr (${utilTrack === "tracker" ? "USD 650/kW" : "USD 600/kW"})`],
+        ["LCOE (10% WACC)", `${lcoeCents.toFixed(2)} ¢/kWh`, `Rs ${((lcoeCents / 100) * 276.17).toFixed(2)} per unit`],
+      ]
+    : isCi
+      ? [
+          ["PLANT SIZE", `${result.kwp.toFixed(1)} kWp`, `${result.panels} × 645 W panels, ${invKw} kWac inverter`],
+          ["UNITS PER YEAR", `${number(result.annualGeneration)} kWh`, `about ${number(result.annualGeneration / 12)} a month, ${Math.round(pvYieldVal * 0.95)} per kWp`],
+          ["TURNKEY EPC COST", money(result.cost), `range ${money(result.kwp * 78000)} to ${money(result.kwp * 110000)}`],
+          ["SIMPLE PAYBACK", `${result.payback.toFixed(1)} yrs`, `range ${((result.kwp * 78000) / result.saving).toFixed(1)} to ${((result.kwp * 110000) / result.saving).toFixed(1)} years`],
+        ]
+      : [
+          ["SYSTEM SIZE", `${kwpStr} kWp`, `${result.panels} panels, ${invKw} kW inverter${systemType === "hybrid" ? `, ${batteryVal} kWh battery` : ""}`],
+          ["SOLAR UNITS PER YEAR", `${number(result.annualGeneration)} kWh`, `about ${number(result.annualGeneration / 12)} a month, ${Math.round(pvYieldVal * 0.95)} per kWp`],
+          ["TENTATIVE COST", money(result.cost), `range ${money(result.cost * 0.9055)} to ${money(result.cost * 1.23)}`],
+          ["SIMPLE PAYBACK", `${result.payback.toFixed(1)} yrs`, `range ${((result.cost * 0.9055) / result.saving).toFixed(1)} to ${((result.cost * 1.23) / result.saving).toFixed(1)} years`],
+        ];
+  cards.forEach(([label, val, sub], idx) => {
+    const col = idx % 2;
+    const row = Math.floor(idx / 2);
+    const cx = 14 + col * (cardW + 6);
+    const cy = cardY + row * 24;
+    pdf.setFillColor(...lightBg);
+    pdf.roundedRect(cx, cy, cardW, 21, 1.5, 1.5, "F");
+    pdf.setFillColor(...orange);
+    pdf.rect(cx, cy, 1.5, 21, "F");
+    pdf.setFont("helvetica", "bold");
+    pdf.setFontSize(7.5);
+    pdf.setTextColor(100, 110, 125);
+    pdf.text(label, cx + 4.5, cy + 5.5);
+    pdf.setFontSize(14);
+    pdf.setTextColor(...navy);
+    pdf.text(val, cx + 4.5, cy + 12.5);
+    pdf.setFont("helvetica", "normal");
+    pdf.setFontSize(7.5);
+    pdf.setTextColor(100, 110, 125);
+    pdf.text(sub, cx + 4.5, cy + 18);
+  });
+
+  // Your electricity bill
+  sectionTitle("Your electricity bill", 126);
+  pdf.setFont("helvetica", "normal");
+  pdf.setFontSize(8);
+  pdf.setTextColor(90, 100, 115);
+  pdf.text("Energy charge only, before taxes and fixed charges. Exports credited at the buyback rate.", 14, 131.5);
+  const billWithout = monthlyUnitsVal * rateVal;
+  const monthlySaving = result.saving / 12;
+  const billWith = Math.max(0, billWithout - monthlySaving);
+  const barMaxW = 95;
+  const bars = [
+    { label: "Without solar", val: billWithout, color: navy, y: 138 },
+    { label: "With solar (first-year average)", val: billWith, color: orange, y: 147 },
+    { label: "Monthly saving", val: monthlySaving, color: [22, 130, 70] as [number, number, number], y: 156 },
+  ];
+  bars.forEach((b) => {
+    pdf.setFont("helvetica", b.label === "Without solar" ? "normal" : "bold");
+    pdf.setFontSize(8);
+    pdf.setTextColor(...navy);
+    pdf.text(b.label, 62, b.y + 3.5, { align: "right" });
+    const w = Math.max(3, (b.val / Math.max(1, billWithout)) * barMaxW);
+    pdf.setFillColor(...b.color);
+    pdf.roundedRect(65, b.y, w, 5, 1, 1, "F");
+    pdf.text(`Rs ${number(b.val)}`, 67 + w, b.y + 3.5);
+  });
+
+  // System at a glance
+  sectionTitle("System at a glance", 172);
+  autoTable(pdf, {
+    startY: 176,
+    margin: { left: 14, right: 14 },
+    body: [
+      ["Sized for", `${number(monthlyUnitsVal)} units a month, ${options?.coverage ?? (isCi ? 40 : 100)}% covered by solar`],
+      ["Electricity rate", `Rs ${rateVal.toFixed(2)} per unit`],
+      ["Grid buyback", `Rs ${buybackVal.toFixed(2)} per exported unit`],
+      ["Used in the home", `${selfUseVal}% of solar (the rest is exported)`],
+      ["Extra loss", "5% for dust, heat and shade on top of PVGIS's 14%"],
+      ["Net gain over 25 years", `Rs ${((options?.net25 ?? (result.saving * 25 * 0.9 - result.cost)) / 10000000).toFixed(2)} cr`],
+    ],
+    theme: "grid",
+    styles: { fontSize: 9.5, cellPadding: 3 },
+    columnStyles: { 0: { fontStyle: "bold", fillColor: [249, 248, 244], cellWidth: 48 } },
+  });
+
+  // PAGE 2: Monthly Energy Chart & Table
+  pdf.addPage();
+  drawHeader(2, totalPages);
+  sectionTitle("Energy: what the system produces", 34);
+  pdf.setFillColor(...navy); pdf.rect(14, 38, 4, 3, "F");
+  pdf.setFont("helvetica", "normal"); pdf.setFontSize(7.5); pdf.setTextColor(80, 90, 105);
+  pdf.text("Used on site", 20, 40.5);
+  pdf.setFillColor(...orange); pdf.rect(45, 38, 4, 3, "F");
+  pdf.text("Exported", 51, 40.5);
+  const monthlyRows = monthNames.map((month, index) => {
+    const generated = (result.annualGeneration * weights[index]) / totalWeight;
+    const used = generated * (selfUseVal / 100);
+    const exported = generated - used;
+    const saving = used * rateVal + exported * buybackVal;
+    return { month, generated, used, exported, saving };
+  });
+  const maxGen = Math.max(...monthlyRows.map((m) => m.generated), 1);
+  const chartX = 22;
+  const chartY = 44;
+  const chartW = pageW - 36;
+  const chartH = 52;
+  monthlyRows.forEach((m, i) => {
+    const bw = (chartW / 12) * 0.65;
+    const bx = chartX + i * (chartW / 12) + 2;
+    const totalH = (m.generated / maxGen) * chartH;
+    const usedH = (m.used / maxGen) * chartH;
+    pdf.setFillColor(...navy);
+    pdf.rect(bx, chartY + chartH - usedH, bw, usedH, "F");
+    pdf.setFillColor(...orange);
+    pdf.rect(bx, chartY + chartH - totalH, bw, totalH - usedH, "F");
+    pdf.setFontSize(6.5);
+    pdf.setTextColor(80, 90, 105);
+    pdf.text(m.month, bx + bw / 2, chartY + chartH + 4, { align: "center" });
+    pdf.text(number(m.generated), bx + bw / 2, chartY + chartH - totalH - 1.5, { align: "center" });
+  });
+
+  autoTable(pdf, {
+    startY: 108,
+    margin: { left: 14, right: 14 },
+    head: [["Month", "Generated kWh", "Used kWh", "Exported kWh", "Saving Rs"]],
+    body: [
+      ...monthlyRows.map((m) => [m.month, number(m.generated), number(m.used), number(m.exported), number(m.saving)]),
+      ["Year", number(result.annualGeneration), number(result.used), number(result.exported), number(result.saving)],
+    ],
+    theme: "striped",
+    headStyles: { fillColor: navy, textColor: [255, 255, 255] },
+    styles: { fontSize: 9.5, cellPadding: 2.6 },
+  });
+  const p2Y = ((pdf as jsPDF & { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 220) + 6;
+  pdf.setFont("helvetica", "normal"); pdf.setFontSize(8.5); pdf.setTextColor(100, 110, 125);
+  pdf.text(`Source: PVGIS 5.3 · System losses: 14% PVGIS baseline + 5% extra loss · Self-use: ${selfUseVal}%`, 14, p2Y);
+
+  // PAGE 3: Single-line diagram
+  pdf.addPage();
+  drawHeader(3, totalPages);
+  sectionTitle("System design: single-line diagram", 34);
+  pdf.setFont("helvetica", "normal");
+  pdf.setFontSize(8.5);
+  pdf.setTextColor(90, 100, 115);
+  pdf.text(`How the parts connect, from the panels to the DISCO grid. Ratings are calculated for this ${isCi ? "plant" : "system"}.`, 14, 40);
+  pdf.setFont("helvetica", "bold");
+  pdf.setFontSize(10);
+  pdf.setTextColor(...navy);
+  pdf.text(`Single-line diagram: ${isCi ? "on-grid C&I" : systemType} solar system`, 14, 49);
+  pdf.setFont("helvetica", "normal");
+  pdf.setFontSize(7.5);
+  pdf.setTextColor(100, 110, 125);
+  pdf.text("Simplified, not to scale. Symbols after IEC 60617. For a licensed engineer's final design.", 14, 54);
+
+  pdf.setDrawColor(...navy);
+  pdf.setLineWidth(0.5);
+  const sldY = 84;
+  const is1Ph = invKw <= 5;
+  const dcIsoLabel = invKw > 5 ? "1000 V DC, 20 A" : "600 V DC, 20 A";
+  const acBrkLabel = invKw <= 4 ? "25 A 2P" : invKw <= 5 ? "32 A 2P" : "100 A 4P";
+  const sldStrings = result.panels > 15 ? Math.ceil(result.panels / 15) : 1;
+
+  // PV Array
+  pdf.rect(16, sldY - 8, 18, 16);
+  pdf.line(16, sldY + 8, 34, sldY - 8);
+  pdf.setFont("helvetica", "bold"); pdf.setFontSize(7); pdf.setTextColor(...navy);
+  pdf.text(`PV array ${kwpStr} kWp`, 25, sldY + 13, { align: "center" });
+  pdf.setFont("helvetica", "normal"); pdf.setFontSize(6.5); pdf.setTextColor(100, 110, 125);
+  pdf.text(`${sldStrings} ${sldStrings === 1 ? "string" : "strings"} × ${Math.ceil(result.panels / sldStrings)} panels`, 25, sldY + 17, { align: "center" });
+
+  // DC Isolator + DC SPD
+  pdf.line(34, sldY, 44, sldY);
+  pdf.line(44, sldY, 52, sldY - 4);
+  pdf.line(52, sldY, 64, sldY);
+  pdf.setFont("helvetica", "bold"); pdf.setFontSize(7); pdf.setTextColor(...navy);
+  pdf.text("DC isolator", 47, sldY - 7, { align: "center" });
+  pdf.setFont("helvetica", "normal"); pdf.setFontSize(6.2); pdf.setTextColor(100, 110, 125);
+  pdf.text(dcIsoLabel, 45, sldY + 6, { align: "center" });
+  // DC SPD
+  pdf.line(59, sldY, 59, sldY + 8);
+  pdf.setDrawColor(...orange);
+  pdf.rect(56.5, sldY + 8, 5, 7);
+  pdf.setDrawColor(...navy);
+  pdf.text("DC SPD", 59, sldY + 20, { align: "center" });
+
+  // Inverter
+  pdf.rect(64, sldY - 9, 18, 18);
+  pdf.line(64, sldY + 9, 82, sldY - 9);
+  pdf.setFont("helvetica", "bold"); pdf.setFontSize(8); pdf.setTextColor(...navy);
+  pdf.text("=", 68, sldY - 3);
+  pdf.text("~", 77, sldY + 6);
+  pdf.setFontSize(7);
+  pdf.text(`${invKw} kW inverter`, 73, sldY - 15, { align: "center" });
+  pdf.setFont("helvetica", "normal"); pdf.setFontSize(6.5); pdf.setTextColor(100, 110, 125);
+  pdf.text(is1Ph ? "1-phase 230 V" : "3-phase 400 V", 73, sldY - 11, { align: "center" });
+
+  // AC Breaker + AC SPD
+  pdf.line(82, sldY, 92, sldY);
+  pdf.line(92, sldY, 100, sldY - 4);
+  pdf.line(100, sldY, 112, sldY);
+  pdf.setFont("helvetica", "bold"); pdf.setFontSize(7); pdf.setTextColor(...navy);
+  pdf.text("AC breaker", 96, sldY - 7, { align: "center" });
+  pdf.setFont("helvetica", "normal"); pdf.setFontSize(6.5); pdf.setTextColor(100, 110, 125);
+  pdf.text(acBrkLabel, 96, sldY + 8, { align: "center" });
+  pdf.line(106, sldY, 106, sldY + 8);
+  pdf.setDrawColor(...orange);
+  pdf.rect(103.5, sldY + 8, 5, 7);
+  pdf.setDrawColor(...navy);
+  pdf.text("AC SPD", 106, sldY + 20, { align: "center" });
+
+  // Distribution board / Main LT panel
+  pdf.rect(112, sldY - 8, 20, 16);
+  pdf.line(115, sldY - 3, 129, sldY - 3);
+  pdf.line(115, sldY, 129, sldY);
+  pdf.line(115, sldY + 3, 129, sldY + 3);
+  pdf.setFont("helvetica", "bold"); pdf.setFontSize(7); pdf.setTextColor(...navy);
+  pdf.text(isCi ? "Main LT panel" : "Distribution board", 122, sldY - 11, { align: "center" });
+  pdf.line(122, sldY + 8, 122, sldY + 16);
+  pdf.line(120.5, sldY + 14, 122, sldY + 16);
+  pdf.line(123.5, sldY + 14, 122, sldY + 16);
+  pdf.setFont("helvetica", "normal"); pdf.setFontSize(6.5); pdf.setTextColor(100, 110, 125);
+  pdf.text(isCi ? "Plant loads" : "Home loads", 122, sldY + 21, { align: "center" });
+
+  // Net meter
+  pdf.line(132, sldY, 146, sldY);
+  pdf.circle(152, sldY, 6);
+  pdf.setFont("helvetica", "bold"); pdf.setFontSize(7); pdf.setTextColor(...navy);
+  pdf.text("kWh", 152, sldY + 1, { align: "center" });
+  pdf.setFont("helvetica", "normal"); pdf.setFontSize(6.5); pdf.setTextColor(100, 110, 125);
+  pdf.text("Net meter (DISCO)", 152, sldY + 11, { align: "center" });
+
+  // Main switch + DISCO grid
+  pdf.line(158, sldY, 168, sldY);
+  pdf.line(168, sldY, 175, sldY - 4);
+  pdf.line(175, sldY, 184, sldY);
+  pdf.setFont("helvetica", "bold"); pdf.setFontSize(7); pdf.setTextColor(...navy);
+  pdf.text("Main switch", 171, sldY - 7, { align: "center" });
+  pdf.setFont("helvetica", "normal"); pdf.setFontSize(6.5); pdf.setTextColor(100, 110, 125);
+  pdf.text("DISCO side", 171, sldY + 8, { align: "center" });
+
+  // Grid tower
+  pdf.line(185, sldY + 6, 188, sldY - 8);
+  pdf.line(191, sldY + 6, 188, sldY - 8);
+  pdf.line(185, sldY - 2, 191, sldY - 2);
+  pdf.setFont("helvetica", "bold"); pdf.setFontSize(7); pdf.setTextColor(...navy);
+  pdf.text("DISCO grid", 188, sldY + 11, { align: "center" });
+  pdf.setFont("helvetica", "normal"); pdf.setFontSize(6.5); pdf.setTextColor(100, 110, 125);
+  pdf.text(is1Ph ? "230 V, 50 Hz" : "400 V, 50 Hz", 188, sldY + 15, { align: "center" });
+
+  if (systemType === "hybrid" && !isCi) {
+    pdf.line(73, sldY + 9, 73, sldY + 30);
+    pdf.rect(64, sldY + 30, 18, 11);
+    pdf.setFont("helvetica", "bold"); pdf.setFontSize(7); pdf.setTextColor(...navy);
+    pdf.text(`Battery ${batteryVal} kWh`, 73, sldY + 46, { align: "center" });
+  }
+  pdf.setFont("helvetica", "normal"); pdf.setFontSize(8.5); pdf.setTextColor(100, 110, 125);
+  pdf.text("DC side: panels to inverter. AC side: inverter to grid. Ratings computed for this design; module LONGi LR7-72HVH-645M (example 645 W module). Simplified, not to scale. Final design must be confirmed by a licensed engineer.", 14, 145, { maxWidth: pageW - 28 });
+
+  // PAGE 4: String Design & Protection
+  pdf.addPage();
+  drawHeader(4, totalPages);
+  sectionTitle("String design", 34);
+  const numStrings = result.panels > 15 ? Math.ceil(result.panels / 15) : 1;
+  const panelsPerString = Math.ceil(result.panels / numStrings);
+  autoTable(pdf, {
+    startY: 38,
+    margin: { left: 14, right: 14 },
+    body: [
+      ["Panel", "LONGi LR7-72HVH-645M (example 645 W module)"],
+      ["Strings", numStrings === 1 ? `1 string of ${result.panels} panels (${result.panels} panels in total)` : `${numStrings} strings of ${panelsPerString - 1}-${panelsPerString} panels (${result.panels} panels in total)`],
+      ["String voltage, cold morning", `${Math.round(panelsPerString * 57)} V (inverter limit ${invKw <= 5 ? "600 V" : "1100 V"})`],
+      ["String voltage, hot noon", `${Math.round(panelsPerString * 36.7)} V (MPPT window ${invKw <= 5 ? "40-560 V" : "140-1000 V"})`],
+      ["String current (Imp / Isc)", "14.51 A / 15.21 A per string, 1 string per MPPT"],
+      ["Inverter", `${invKw} kW ${systemType} ${invKw <= 5 ? "single-phase" : "three-phase"} string inverter`],
+    ],
+    theme: "grid",
+    styles: { fontSize: 9.5, cellPadding: 3 },
+    columnStyles: { 0: { fontStyle: "bold", fillColor: [249, 248, 244], cellWidth: 55 }, 1: { halign: "right" } },
+  });
+
+  const protY = ((pdf as jsPDF & { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 100) + 12;
+  sectionTitle("Protection and metering", protY);
+  autoTable(pdf, {
+    startY: protY + 4,
+    margin: { left: 14, right: 14 },
+    body: [
+      ["DC isolator (per MPPT input)", invKw <= 5 ? "600 V DC, 20 A" : "1000 V DC, 20 A"],
+      ["DC surge protection", invKw <= 5 ? "Type 2 DC, Ucpv >= 350 V" : "Type 2 DC, Ucpv >= 900 V"],
+      ["AC breaker (per inverter)", invKw <= 4 ? "25 A, 2-pole" : invKw <= 5 ? "32 A, 2-pole" : "32 A, 4-pole"],
+      ["AC surge protection", "Type 2 AC, 275 V (L-N)"],
+      ...(systemType === "hybrid" ? [["Battery", `${batteryVal.toFixed(1)} kWh lithium (LFP), DC breaker per battery datasheet`]] : []),
+      ["Earthing", "Frame, structure and inverter bonded to an earth pit; lightning protection per IEC 62305"],
+      ["Metering", "Bidirectional (net) meter installed by the DISCO"],
+    ],
+    theme: "grid",
+    styles: { fontSize: 9.5, cellPadding: 3 },
+    columnStyles: { 0: { fontStyle: "bold", fillColor: [249, 248, 244], cellWidth: 55 }, 1: { halign: "right" } },
+  });
+  const p4Y = ((pdf as jsPDF & { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 190) + 8;
+  pdf.setFont("helvetica", "normal"); pdf.setFontSize(8.5); pdf.setTextColor(100, 110, 125);
+  pdf.text("Design rules: lowest ambient -5 °C in the plains and -20 °C in mountain cities, hottest cell 70 °C (design assumptions); string length kept below the inverter's maximum DC voltage at coldest Voc and above its MPPT minimum at hottest Vmp; DC devices sized at 1.25 × Isc and AC breakers at 1.25 × rated current (IEC 62548 / IEC 60364-7-712). A licensed engineer must confirm the final design.", 14, p4Y, { maxWidth: pageW - 28 });
+
+  // PAGE 5: Panel layout
+  pdf.addPage();
+  drawHeader(5, totalPages);
+  sectionTitle("Panel layout", 34);
+  const pdfMaxCols = result.panels > 20 ? 14 : 4;
+  const cols = Math.min(pdfMaxCols, result.panels);
+  const rowsCount = Math.ceil(result.panels / pdfMaxCols);
+  const pdfWidthM = (cols * 1.15).toFixed(1);
+  const pdfHeightM = (rowsCount === 1 ? 2.1 : (rowsCount - 1) * 3.38 + 2.1).toFixed(1);
+  const pdfAreaM2 = Math.round(Number(pdfWidthM) * Number(pdfHeightM));
+  pdf.setFont("helvetica", "normal");
+  pdf.setFontSize(8.5);
+  pdf.setTextColor(90, 100, 115);
+  pdf.text(`${result.panels} panels in ${rowsCount} ${rowsCount === 1 ? "row" : "rows"} of up to ${pdfMaxCols}. Array about ${pdfWidthM} × ${pdfHeightM} m (${pdfAreaM2} m²). Panel 2,382 × 1,134 mm (645 W module).`, 14, 40);
+  const pW = 12;
+  const pH = 20;
+  const gapY = 8;
+  const boxW = cols * (pW + 1.5) + 2;
+  const boxH = rowsCount * pH + Math.max(0, rowsCount - 1) * gapY + 3;
+  pdf.setFillColor(245, 241, 232);
+  pdf.setDrawColor(203, 213, 225);
+  pdf.rect(24, 50, boxW, boxH, "FD");
+  for (let i = 0; i < result.panels; i++) {
+    const r = Math.floor(i / pdfMaxCols);
+    const c = i % pdfMaxCols;
+    pdf.setFillColor(...navy);
+    pdf.rect(25.5 + c * (pW + 1.5), 51.5 + r * (pH + gapY), pW, pH, "F");
+  }
+  pdf.setFont("helvetica", "bold");
+  pdf.setFontSize(8);
+  pdf.setTextColor(...navy);
+  pdf.text(`${pdfHeightM} m`, 19, 50 + boxH / 2, { align: "center" });
+  pdf.text(`${pdfWidthM} m`, 24 + boxW / 2, 50 + boxH + 5, { align: "center" });
+  pdf.setFont("helvetica", "normal");
+  pdf.setTextColor(90, 100, 115);
+  pdf.text(`Row pitch 3.38 m · area ${pdfAreaM2} m² (${number(pdfAreaM2 * 10.764)} sq ft)`, 24, 50 + boxH + 11);
+  pdf.setFont("helvetica", "bold");
+  pdf.setTextColor(...orange);
+  pdf.text("South-facing (panels face this way)", 24, 50 + boxH + 16);
+  pdf.setFont("helvetica", "normal"); pdf.setFontSize(8.5); pdf.setTextColor(100, 110, 125);
+  pdf.text("Actual setbacks, walkways, obstacles, shading and structural conditions must be checked on site. Panel 2,382 × 1,134 mm, the common format for 620–670 W modules. Rows spaced so the row in front casts no shadow at solar noon on 21 December (design rule); east-west pairs at 15° with a 0.6 m walkway between pairs.", 24, 50 + boxH + 22, { maxWidth: pageW - 38 });
+
+  // PAGE 6: Cost Breakdown
+  pdf.addPage();
+  drawHeader(6, totalPages);
+  sectionTitle("Cost breakdown (Rs)", 34);
+  const pCost = result.kwp * 41200;
+  const sCost = result.kwp * 22000;
+  const iCost = invKw * (systemType === "hybrid" ? 33300 : 20000);
+  const bCost = systemType === "hybrid" ? batteryVal * 50000 : 0;
+  const balCost = result.kwp * 21900;
+  const costRows = isUtil
+    ? [
+        ["Utility PV plant capex", `USD ${((result.kwp * (utilTrack === "tracker" ? 650 : 600)) / 1e6).toFixed(2)} m`, `Rs ${number(result.cost)}`, `USD ${utilTrack === "tracker" ? 650 : 600}/kWp`],
+        ["Annual O&M", `USD ${number(result.kwp * (utilTrack === "tracker" ? 12 : 10.95))}/yr`, `Rs ${number(result.kwp * (utilTrack === "tracker" ? 12 : 10.95) * 276.17)}/yr`, `USD ${utilTrack === "tracker" ? 12 : 10.95}/kWp/yr`],
+      ]
+    : isCi
+      ? [
+          [`Turnkey EPC (${result.kwp.toFixed(1)} kWp)`, number(result.kwp * 78000), number(result.cost), number(result.kwp * 110000)],
+          ["Annual O&M (1.6%)", number(result.kwp * 78000 * 0.016), number(result.cost * 0.016), number(result.kwp * 110000 * 0.016)],
+        ]
+      : [
+          [`Solar panels (${result.panels} × 645 W)`, number(result.kwp * 38000), number(pCost), number(result.kwp * 50000)],
+          ["Elevated structure", number(sCost), number(sCost), number(sCost)],
+          [`${systemType === "hybrid" ? "Hybrid" : "On-grid"} inverter (${invKw} kW)`, number(invKw * (systemType === "hybrid" ? 24000 : 14000)), number(iCost), number(invKw * (systemType === "hybrid" ? 49000 : 26000))],
+          ...(systemType === "hybrid" ? [[`Lithium battery (${batteryVal} kWh)`, number(batteryVal * 45000), number(bCost), number(batteryVal * 65000)]] : []),
+          ["Cables, switchgear, installation", number(balCost), number(balCost), number(balCost)],
+          ["Earthing and transport", "50,000", "50,000", "50,000"],
+          [
+            "Total",
+            number(result.kwp * 38000 + sCost + invKw * (systemType === "hybrid" ? 24000 : 14000) + (systemType === "hybrid" ? batteryVal * 45000 : 0) + balCost + 50000),
+            number(result.cost),
+            number(result.kwp * 50000 + sCost + invKw * (systemType === "hybrid" ? 49000 : 26000) + (systemType === "hybrid" ? batteryVal * 65000 : 0) + balCost + 50000),
+          ],
+        ];
+  autoTable(pdf, {
+    startY: 38,
+    margin: { left: 14, right: 14 },
+    head: [["Item", "Low", "Typical", "High"]],
+    body: costRows,
+    theme: "striped",
+    headStyles: { fillColor: navy, textColor: [255, 255, 255] },
+    styles: { fontSize: 9.5, cellPadding: 3 },
+  });
+
+  // PAGE 7: 25-year Cash Flow
+  pdf.addPage();
+  drawHeader(7, totalPages);
+  sectionTitle("25-year cash flow (Rs, typical cost)", 34);
+  const cfChartX = 18;
+  const cfChartY = 44;
+  const cfChartW = pageW - 36;
+  const cfChartH = 48;
+  const cfAll = Array.from({ length: 26 }, (_, yr) => {
+    const sav = yr === 0 ? 0 : result.saving * Math.pow(0.996, yr - 1);
+    const rep = yr === 12 ? invKw * 14000 : 0;
+    return yr === 0 ? -result.cost : sav * yr - rep - result.cost;
+  });
+  const cfMax = Math.max(result.cost, ...cfAll.map((v) => Math.abs(v)), 1);
+  const zeroY = cfChartY + cfChartH * 0.75;
+  pdf.setDrawColor(180, 190, 200);
+  pdf.line(cfChartX, zeroY, cfChartX + cfChartW, zeroY);
+  cfAll.forEach((val, idx) => {
+    const bw = (cfChartW / 26) * 0.7;
+    const bx = cfChartX + idx * (cfChartW / 26) + 1;
+    const bh = (Math.abs(val) / cfMax) * (cfChartH * 0.72);
+    pdf.setFillColor(...(val >= 0 ? orange : navy));
+    if (val >= 0) {
+      pdf.rect(bx, zeroY - bh, bw, bh, "F");
+    } else {
+      pdf.rect(bx, zeroY, bw, bh * 0.35, "F");
+    }
+  });
+  const cfRows = [0, 1, 5, 10, 12, 15, 20, 25].map((yr) => {
+    const omYr = isCi ? result.cost * 0.016 : 0;
+    const grossSav = yr === 0 ? 0 : (result.saving + omYr) * (isCi || isUtil ? 1 : 0.99) * Math.pow(isUtil ? 0.995 : 0.996, yr - 1);
+    const sav = yr === 0 ? 0 : grossSav - omYr;
+    const rep = yr === 12 && !isUtil ? invKw * 14000 : 0;
+    const cum = yr === 0 ? -result.cost : cfAll[yr];
+    return [String(yr), yr === 0 ? "—" : number(sav), rep ? `-${number(rep)}` : "—", number(cum)];
+  });
+  autoTable(pdf, {
+    startY: 102,
+    margin: { left: 14, right: 14 },
+    head: [["Year", "Net annual saving", "Replacement", "Cumulative net"]],
+    body: cfRows,
+    theme: "striped",
+    headStyles: { fillColor: navy, textColor: [255, 255, 255] },
+    styles: { fontSize: 9.5, cellPadding: 3 },
+  });
+
+  // PAGE 8: Bill of Quantities
+  pdf.addPage();
+  drawHeader(8, totalPages);
+  sectionTitle("Bill of quantities (tentative)", 34);
+  const boqS = result.kwp / 6.45;
+  autoTable(pdf, {
+    startY: 38,
+    margin: { left: 14, right: 14 },
+    head: isCi ? [["#", "Item", "Specification", "Qty", "Included"]] : [["#", "Item", "Specification", "Qty", "Amount (Rs)"]],
+    body: [
+      ["1", "PV modules", "Tier-1 bifacial, 645 W", `${result.panels} Nos`, isCi ? "Turnkey EPC" : number(pCost)],
+      ["2", "Mounting structure", "Elevated steel structure", `${kwpStr} kWp`, isCi ? "Turnkey EPC" : number(sCost)],
+      ["3", `${systemType === "hybrid" ? "Hybrid" : "On-grid"} inverter`, `${invKw} kW, 2 MPPT`, "1 Nos", isCi ? "Turnkey EPC" : number(iCost)],
+      ...(systemType === "hybrid" && !isCi ? [["3b", "Lithium battery", `LiFePO4 ${batteryVal} kWh`, `${batteryVal} kWh`, number(bCost)]] : []),
+      ["4", "DC & AC cables", "4 mm² tinned-copper PV & AC cable", "1 lot", isCi ? "Turnkey EPC" : number(35000 * boqS)],
+      ["5", "DC & AC protection", "Isolators, Type 2 SPDs, breakers", "1 lot", isCi ? "Turnkey EPC" : number(28000 * boqS)],
+      ["6", "Consumables", "Conduit, ducts, bolts, ties", "1 lot", isCi ? "Turnkey EPC" : number(18000 * boqS)],
+      ["7", "Earthing & transport", "Copper rod pit + site delivery", "1 job", isCi ? "Turnkey EPC" : "50,000"],
+      ["8", "Installation", "Design, installation & commissioning", "1 job", isCi ? "Turnkey EPC" : number(60000 * boqS)],
+      ["9", "Net metering", "Bidirectional meter & DISCO application", "1 job", "by DISCO"],
+      ["", isCi ? "Turnkey EPC total" : "Total (typical)", "", "", `Rs ${number(result.cost)}`],
+    ],
+    theme: "striped",
+    headStyles: { fillColor: navy, textColor: [255, 255, 255] },
+    styles: { fontSize: 9, cellPadding: 2.5 },
+  });
+
+  // PAGE 9: Compare layouts & On-grid vs hybrid
+  pdf.addPage();
+  drawHeader(9, totalPages);
+  sectionTitle("Compare panel layouts", 34);
+  autoTable(pdf, {
+    startY: 38,
+    margin: { left: 14, right: 14 },
+    head: [["Layout", "Size", "Units/yr", "Area", "Typical cost", "Payback"]],
+    body: isCi
+      ? [
+          ["South, best tilt (chosen)", `${result.kwp.toFixed(1)} kWp`, number(result.annualGeneration), `${Math.round(result.kwp / 0.155)} m²`, money(result.cost), `${result.payback.toFixed(1)} yrs`],
+          ["South, 10° tilt", `${result.kwp.toFixed(1)} kWp`, number(result.annualGeneration * 0.9568), `${Math.round(result.kwp / 0.161)} m²`, money(result.cost), `${(result.payback * 1.071).toFixed(1)} yrs`],
+          ["East-west, 15°", `${result.kwp.toFixed(1)} kWp`, number(result.annualGeneration * 0.8819), `${Math.round(result.kwp / 0.242)} m²`, money(result.cost), `${(result.payback * 1.143).toFixed(1)} yrs`],
+        ]
+      : [
+          ["South, best tilt (chosen)", `${kwpStr} kWp`, number(result.annualGeneration), `${Math.round(result.kwp * 6.79)} m²`, money(result.cost), `${result.payback.toFixed(1)} yrs`],
+          ["South, 10° tilt", `${(Math.ceil((result.kwp / 0.967) / 0.645) * 0.645).toFixed(2)} kWp`, number(result.annualGeneration * 0.98995), `${Math.round(result.kwp * 5.988)} m²`, money(result.cost * 1.0645), `${(result.payback * 1.071).toFixed(1)} yrs`],
+          ["East-west, 15°", `${(Math.ceil((result.kwp / 0.879) / 0.645) * 0.645).toFixed(2)} kWp`, number(result.annualGeneration * 1.00357), `${Math.round(result.kwp * 5.453)} m²`, money(result.cost * 1.1146), `${(result.payback * 1.107).toFixed(1)} yrs`],
+        ],
+    theme: "striped",
+    headStyles: { fillColor: navy, textColor: [255, 255, 255] },
+    styles: { fontSize: 9.5, cellPadding: 3 },
+  });
+
+  const onGridCost = pCost + sCost + invKw * 20000 + balCost + 50000;
+  const onGridSav = result.annualGeneration * 0.5 * rateVal + result.annualGeneration * 0.5 * buybackVal;
+  const hybridCost = pCost + sCost + invKw * 33300 + balCost + 50000 + batteryVal * 50000;
+  const hybridSav = result.annualGeneration * 0.8 * rateVal + result.annualGeneration * 0.2 * buybackVal;
+  const ogY = ((pdf as jsPDF & { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 90) + 12;
+  sectionTitle("On-grid or hybrid?", ogY);
+  autoTable(pdf, {
+    startY: ogY + 4,
+    margin: { left: 14, right: 14 },
+    head: [["System", "Typical cost", "Yearly saving", "Payback", "Backup"]],
+    body: [
+      ["On-grid", money(onGridCost), `Rs ${number(onGridSav)}`, `${(onGridCost / onGridSav).toFixed(1)} yrs`, "None: switches off when grid fails"],
+      [`Hybrid + ${batteryVal} kWh`, money(hybridCost), `Rs ${number(hybridSav)}`, `${(hybridCost / hybridSav).toFixed(1)} yrs`, `${batteryVal} kWh battery (~${(batteryVal * 0.9).toFixed(1)} kWh usable)`],
+    ],
+    theme: "striped",
+    headStyles: { fillColor: navy, textColor: [255, 255, 255] },
+    styles: { fontSize: 9.5, cellPadding: 3 },
+  });
+
+  // PAGE 10: How the calculator works
+  pdf.addPage();
+  drawHeader(10, totalPages);
+  sectionTitle("How the calculator works", 34);
+  autoTable(pdf, {
+    startY: 38,
+    margin: { left: 14, right: 14 },
+    body: [
+      ["Solar data", "PVGIS 5.3 solar production data for location, orientation and system losses."],
+      ["Sizing", "Annual demand divided by expected production per kWp, rounded to whole panels."],
+      ["Saving", "Direct used units save the full tariff; exported units earn the buyback rate."],
+      ["Important", "Planning estimate only; final design must be confirmed by a licensed engineer."],
+    ],
+    theme: "grid",
+    styles: { fontSize: 8.5, cellPadding: 3 },
+    columnStyles: { 0: { fontStyle: "bold", fillColor: [244, 249, 246], cellWidth: 42 } },
+  });
+
+  const mrY = ((pdf as jsPDF & { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 90) + 12;
+  sectionTitle("Market rates used", mrY);
+  autoTable(pdf, {
+    startY: mrY + 4,
+    margin: { left: 14, right: 14 },
+    head: [["Item", "Low · Typical · High", "Notes"]],
+    body: [
+      ["Solar panels (645 W)", "Rs 38,000 · 41,200 · 50,000 / kWp", "Tier-1 N-type bifacial"],
+      ["Elevated structure", "Rs 22,000 / kWp", "Galvanised steel, 10–12 ft"],
+      ["On-grid inverter", "Rs 14,000 · 20,000 · 28,000 / kW", "3-phase string, IP65"],
+      ["Hybrid inverter", "Rs 24,000 · 33,300 · 49,000 / kW", "Dual MPPT + battery port"],
+      ["Lithium battery (LFP)", "Rs 45,000 · 50,000 · 65,000 / kWh", "LiFePO4 48 V / HV"],
+      ["BOS, cables & earthing", "Rs 21,900 / kWp + Rs 50,000", "DC/AC SPD, breakers, earth pit"],
+    ],
+    theme: "striped",
+    headStyles: { fillColor: navy, textColor: [255, 255, 255] },
+    styles: { fontSize: 9, cellPadding: 2.8 },
+  });
+  const p10Y = ((pdf as jsPDF & { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 170) + 8;
+  pdf.setFont("helvetica", "normal"); pdf.setFontSize(8.5); pdf.setTextColor(100, 110, 125);
+  pdf.text("This is a planning estimate, not a final quotation or construction design. Final equipment selection, protection sizing, structural review, net-metering approval and battery performance must be confirmed by a licensed engineer. Solar data: PVGIS 5.3 (14% baseline + 5% extra loss). Degradation: 1% yr 1, 0.4%/yr thereafter. Inverter replacement: Year 12.", 14, p10Y, { maxWidth: pageW - 28 });
+
   pdf.save(`P2G-solar-estimate-${city.replace(/\s+/g, "-")}.pdf`);
 }
 
-function EnergyChart({ result, selfUse }: { result: CalcResult; selfUse: number }) {
+function EnergyChart({ result, selfUse, seasonalityWeights }: { result: CalcResult; selfUse: number; seasonalityWeights: number[] }) {
   const ratio = selfUse / 100;
-  const totalSeason = seasonality.reduce((a, b) => a + b, 0);
+  const totalSeason = seasonalityWeights.reduce((a, b) => a + b, 0);
   const data = monthNames.map((month, index) => {
-    const generated = (result.annualGeneration * seasonality[index]) / totalSeason;
+    const generated = (result.annualGeneration * seasonalityWeights[index]) / totalSeason;
     return { month, used: Math.round(generated * ratio), exported: Math.round(generated * (1 - ratio)) };
   });
   return (
@@ -82,7 +743,7 @@ export default function CalculatorPage() {
   const [monthlyUnits, setMonthlyUnits] = useState(600);
   const [systemType, setSystemType] = useState<"on-grid" | "hybrid">("on-grid");
   const [selfUse, setSelfUse] = useState(50);
-  const [rate, setRate] = useState(41.62);
+  const [rate, setRate] = useState(47.69);
   const [buyback, setBuyback] = useState(8.13);
   const [battery, setBattery] = useState(5);
   const [coverage, setCoverage] = useState(100);
@@ -99,7 +760,7 @@ export default function CalculatorPage() {
     if (next === "home") {
       setMonthlyUnits(600);
       setCoverage(100);
-      setRate(41.62);
+      setRate(47.69);
       setSelfUse(systemType === "hybrid" ? 80 : 50);
     } else if (next === "commercial") {
       setMonthlyUnits(12000);
@@ -116,6 +777,7 @@ export default function CalculatorPage() {
     }
   };
   const [pvYield, setPvYield] = useState(cities.Lahore.fallback);
+  const [monthlySeasonality, setMonthlySeasonality] = useState<number[]>(seasonality);
   const [pvLoading, setPvLoading] = useState(false);
   const [pvSource, setPvSource] = useState("Estimated city yield");
   const [customerName, setCustomerName] = useState("");
@@ -130,11 +792,17 @@ export default function CalculatorPage() {
         if (!cancelled && Number(data.annual) > 0) {
           setPvYield(Number(data.annual));
           setPvSource(data.source);
+          if (Array.isArray(data.monthly) && data.monthly.length === 12) {
+            setMonthlySeasonality(data.monthly.map((v: unknown) => Number(v) || 0));
+          } else {
+            setMonthlySeasonality(seasonality);
+          }
         }
       })
       .catch(() => {
         if (!cancelled) {
           setPvYield(location.fallback);
+          setMonthlySeasonality(seasonality);
           setPvSource("Estimated city yield (PVGIS unavailable)");
         }
       })
@@ -176,9 +844,9 @@ export default function CalculatorPage() {
     return { kwp, panels: utilityPanels, annualGeneration, used, exported, cost, saving, payback: saving > 0 ? cost / saving : 0 };
   }, [monthlyUnits, systemType, selfUse, rate, buyback, battery, pvYield, sizingMode, knownKw, coverage, losses, layout, segment, utilityMw, utilityTracking]);
 
-  const totalSeason = seasonality.reduce((a, b) => a + b, 0);
+  const totalSeason = monthlySeasonality.reduce((a, b) => a + b, 0);
   const ratio = selfUse / 100;
-  const monthly = seasonality.map((factor, index) => {
+  const monthly = monthlySeasonality.map((factor, index) => {
     const generated = (result.annualGeneration * factor) / totalSeason;
     const used = generated * ratio;
     const exported = generated - used;
@@ -196,8 +864,8 @@ export default function CalculatorPage() {
   const costs = [
     [`Solar panels (${result.panels} x 645 W)`, result.kwp * 38000, panelCost, result.kwp * 50000, "#172037"],
     ["Elevated structure", structure, structure, structure, "#334155"],
-    [`${systemType === "hybrid" ? "Hybrid" : "On-grid"} inverter`, inverter * 0.7, inverter, inverter * 1.3, "#f47b16"],
-    ...(systemType === "hybrid" ? [[`Lithium battery (${battery} kWh)`, batteryCost * 0.9, batteryCost, batteryCost * 1.1, "#0ea5e9"] as const] : []),
+    [`${systemType === "hybrid" ? "Hybrid" : "On-grid"} inverter (${inverterKw} kW)`, inverterKw * (systemType === "hybrid" ? 24000 : 14000), inverter, inverterKw * (systemType === "hybrid" ? 49000 : 26000), "#f47b16"],
+    ...(systemType === "hybrid" ? [[`Lithium battery (${battery} kWh)`, battery * 45000, batteryCost, battery * 65000, "#0ea5e9"] as const] : []),
     ["Cables, switchgear, installation", installBalance, installBalance, installBalance, "#fb923c"],
     ["Earthing and transport", 50000, 50000, 50000, "#94a3b8"],
   ] as const;
@@ -270,7 +938,7 @@ export default function CalculatorPage() {
                 <p className="mt-2 max-w-2xl text-sm text-slate-600">Estimate system size, yearly units, tentative cost, savings and payback using location-based solar production data.</p>
               </div>
               <div className="flex gap-2">
-                <button type="button" onClick={() => downloadEstimatePdf(result, city, systemType, customerName)} className="rounded-lg bg-[#f47b16] px-4 py-2 text-sm font-bold text-white">Download estimate</button>
+                <button type="button" onClick={() => downloadEstimatePdf(result, city, systemType, customerName, { monthlyUnits, rate, buyback, selfUse, battery, pvYield, seasonalityWeights: monthlySeasonality, net25: cash[25]?.cumulative, segment, utilityMw, utilityTracking, coverage })} className="rounded-lg bg-[#f47b16] px-4 py-2 text-sm font-bold text-white">Download estimate</button>
                 <a href="/" className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700">Back to NOC</a>
               </div>
             </div>
@@ -395,10 +1063,10 @@ export default function CalculatorPage() {
                       [`USD ${(result.cost / (276.17 * 1e6)).toFixed(1)} m`, "Capital cost", `Rs ${number(result.cost / 1e7)} cr (${utilityTracking === "tracker" ? "USD 650/kW" : "USD 600/kW"})`],
                       [`${((result.cost / 276.17 * 0.11017 + result.kwp * (utilityTracking === "tracker" ? 12 : 10.95)) / (result.annualGeneration * 0.9715) * 100).toFixed(2)} ¢`, "LCOE", `Rs ${(((result.cost / 276.17 * 0.11017 + result.kwp * (utilityTracking === "tracker" ? 12 : 10.95)) / (result.annualGeneration * 0.9715)) * 276.17).toFixed(2)} per unit at 10% WACC`],
                     ] : [
-                    [`${segment === "commercial" ? result.kwp.toFixed(1) : result.kwp.toFixed(2)} kWp`, segment === "commercial" ? "Plant size" : "System size", segment === "commercial" ? `${result.panels} × 645 W panels, about ${Math.round(result.kwp / 1.25)} kWac of inverters` : `${result.panels} panels, ${inverterKw} kW inverter`],
+                    [`${segment === "commercial" ? result.kwp.toFixed(1) : (Math.floor(result.kwp * 100) / 100).toFixed(2)} kWp`, segment === "commercial" ? "Plant size" : "System size", segment === "commercial" ? `${result.panels} × 645 W panels, about ${Math.round(result.kwp / 1.25)} kWac of inverters` : `${result.panels} panels, ${inverterKw} kW inverter`],
                     [number(result.annualGeneration), "Units per year", `about ${number(result.annualGeneration / 12)} a month, ${Math.round(pvYield * 0.95)} per kWp${segment === "commercial" ? " before ageing" : ""}`],
-                    [money(result.cost), "Tentative cost", `range ${money(segment === "commercial" ? result.kwp * 78000 : result.cost * 0.92)} to ${money(segment === "commercial" ? result.kwp * 110000 : result.cost * 1.13)}`],
-                    [`${result.payback.toFixed(1)} yrs`, "Simple payback", `range ${((segment === "commercial" ? result.kwp * 78000 : result.cost * 0.92) / result.saving).toFixed(1)} to ${((segment === "commercial" ? result.kwp * 110000 : result.cost * 1.13) / result.saving).toFixed(1)} years`],
+                    [money(result.cost), "Tentative cost", `range ${money(segment === "commercial" ? result.kwp * 78000 : result.cost * 0.9055)} to ${money(segment === "commercial" ? result.kwp * 110000 : result.cost * 1.23)}`],
+                    [`${result.payback.toFixed(1)} yrs`, "Simple payback", `range ${((segment === "commercial" ? result.kwp * 78000 : result.cost * 0.9055) / result.saving).toFixed(1)} to ${((segment === "commercial" ? result.kwp * 110000 : result.cost * 1.23) / result.saving).toFixed(1)} years`],
                   ]).map(([v, l, sub]) => (
                     <div key={l} className="border-b border-[#e9e5dc] py-3 pr-3">
                       <p className="font-serif text-2xl font-bold text-[#f47b16]">{v}</p>
@@ -411,7 +1079,7 @@ export default function CalculatorPage() {
                 {/* Monthly Energy: Stacked Chart + Table */}
                 <section className="rounded-xl border border-slate-200 bg-white p-5">
                   <h2 className="mb-3 font-serif text-lg font-bold">{segment === "utility" ? "Monthly energy (MWh)" : "Monthly energy (kWh = units)"}</h2>
-                  <EnergyChart result={result} selfUse={selfUse} />
+                  <EnergyChart result={result} selfUse={selfUse} seasonalityWeights={monthlySeasonality} />
                   <div className="mt-4 overflow-x-auto">
                     {segment === "utility" ? (
                       <table className="w-full min-w-[540px] text-sm">
@@ -714,7 +1382,7 @@ export default function CalculatorPage() {
                       <line x1="155" y1="81" x2="185" y2="69" stroke="#172037" strokeWidth="1.8" />
                       <line x1="185" y1="81" x2="235" y2="81" stroke="#172037" strokeWidth="1.6" />
                       <text x="170" y="56" textAnchor="middle" fontSize="11" fontWeight="700" fill="#172037">DC isolator</text>
-                      <text x="170" y="100" textAnchor="middle" fontSize="10" fill="#64748b">{segment === "commercial" && inverterKw > 50 ? "1000 V DC, 20 A" : segment === "commercial" && result.panels > 15 && Math.ceil(result.panels / Math.ceil(result.panels / 19)) > 15 ? "1500 V DC, 20 A" : inverterKw > 5 || segment === "commercial" ? "1000 V DC, 20 A" : "600 V DC, 20 A"}</text>
+                      <text x="170" y="100" textAnchor="middle" fontSize="10" fill="#64748b">{segment === "commercial" && inverterKw > 50 ? "1000 V DC, 20 A" : segment === "commercial" && result.panels > 15 && Math.ceil(result.panels / Math.ceil(result.panels / 19)) > 15 ? "1500 V DC, 20 A" : inverterKw > 5 ? "1000 V DC, 20 A" : "600 V DC, 20 A"}</text>
 
                       {/* DC SPD */}
                       <line x1="210" y1="81" x2="210" y2="104" stroke="#172037" strokeWidth="1.4" />
@@ -750,7 +1418,7 @@ export default function CalculatorPage() {
                       <path d="M372 76 L378 82 M378 76 L372 82" stroke="#172037" strokeWidth="1.4" />
                       <line x1="375" y1="81" x2="435" y2="81" stroke="#172037" strokeWidth="1.6" />
                       <text x="360" y="56" textAnchor="middle" fontSize="11" fontWeight="700" fill="#172037">AC breaker</text>
-                      <text x="360" y="100" textAnchor="middle" fontSize="10" fill="#64748b">{inverterKw <= 5 && segment !== "commercial" ? "32 A 2P" : "100 A 4P"}</text>
+                      <text x="360" y="100" textAnchor="middle" fontSize="10" fill="#64748b">{inverterKw <= 4 ? "25 A 2P" : inverterKw <= 5 ? "32 A 2P" : "100 A 4P"}</text>
 
                       {/* AC SPD */}
                       <line x1="405" y1="81" x2="405" y2="104" stroke="#172037" strokeWidth="1.4" />
@@ -816,7 +1484,7 @@ export default function CalculatorPage() {
                     </table>
                   </section>
                 ) : (
-                <div className="grid gap-5 lg:grid-cols-2">
+                <div className="grid gap-5">
                   <section className="rounded-xl border border-slate-200 bg-white p-5">
                     <h2 className="mb-3 font-serif text-lg font-bold">String design</h2>
                     <table className="w-full text-sm">
@@ -871,19 +1539,23 @@ export default function CalculatorPage() {
                   <h2 className="mb-3 font-serif text-lg font-bold">Bill of quantities (tentative)</h2>
                   <div className="overflow-x-auto">
                     <table className="w-full min-w-[680px] text-sm">
-                      <thead><tr className="border-b text-left text-slate-500"><th className="py-2">#</th><th>Item</th><th>Specification</th><th>Qty</th><th>Unit</th><th>Rate</th><th className="text-right">Amount (Rs)</th></tr></thead>
+                      <thead><tr className="border-b text-left text-slate-500"><th className="py-2">#</th><th>Item</th><th>Specification</th><th>Qty</th><th>Unit</th>{segment !== "commercial" && <><th>Rate</th><th className="text-right">Amount (Rs)</th></>}</tr></thead>
                       <tbody>
                         {boqRows.map(([idx, item, spec, qty, unit, rateLabel, amt]) => (
-                          <tr key={idx as string} className="border-b border-slate-100"><td className="py-2">{idx}</td><td className="font-medium">{item}</td><td className="text-slate-600">{spec}</td><td>{qty}</td><td>{unit}</td><td className="text-slate-500">{rateLabel}</td><td className="text-right">{Number(amt) > 0 ? number(Number(amt)) : "not included"}</td></tr>
+                          <tr key={idx as string} className="border-b border-slate-100"><td className="py-2">{idx}</td><td className="font-medium">{item}</td><td className="text-slate-600">{spec}</td><td>{qty}</td><td>{unit}</td>{segment !== "commercial" && <><td className="text-slate-500">{rateLabel}</td><td className="text-right">{Number(amt) > 0 ? number(Number(amt)) : "not included"}</td></>}</tr>
                         ))}
-                        <tr className="font-bold"><td className="py-2" colSpan={6}>Total (typical rates)</td><td className="text-right">Rs {number(result.cost)}</td></tr>
+                        {segment !== "commercial" ? (
+                          <tr className="font-bold"><td className="py-2" colSpan={6}>Total (typical rates)</td><td className="text-right">Rs {number(result.cost)}</td></tr>
+                        ) : (
+                          <tr className="font-bold"><td className="py-2" colSpan={4}>Turnkey EPC total</td><td className="text-right">Rs {number(result.cost)}</td></tr>
+                        )}
                       </tbody>
                     </table>
                   </div>
                 </section>
 
                 {/* Compare layouts & On-grid vs Hybrid / Fixed tilt & Sensitivity */}
-                <div className="grid gap-5 lg:grid-cols-2">
+                <div className="grid gap-5">
                   {segment === "utility" ? (
                     <>
                       <section className="rounded-xl border border-slate-200 bg-white p-5">
@@ -928,13 +1600,13 @@ export default function CalculatorPage() {
                         <thead><tr className="border-b text-left text-xs text-slate-500"><th className="py-1.5 pr-3">Layout</th><th className="pr-3">Size</th><th className="pr-3">Units/yr</th><th className="pr-3">Area</th><th className="pr-3">Typical cost</th><th>Payback</th></tr></thead>
                         <tbody>
                           {(segment === "commercial" ? [
-                            ["South, best tilt (chosen)", result.kwp, result.annualGeneration, Math.round(result.kwp / 0.135), result.cost, result.payback],
-                            ["South, 10° tilt", Math.round((result.kwp / 0.93) / 0.645) * 0.645, result.annualGeneration * 0.9947, Math.round((Math.round((result.kwp / 0.93) / 0.645) * 0.645) / 0.192), (Math.round((result.kwp / 0.93) / 0.645) * 0.645) * 90000, result.payback * 1.1],
-                            ["East-west, 15°", Math.round((result.kwp / 0.855) / 0.645) * 0.645, result.annualGeneration * 0.9919, Math.round((Math.round((result.kwp / 0.855) / 0.645) * 0.645) / 0.198), (Math.round((result.kwp / 0.855) / 0.645) * 0.645) * 90000, result.payback * 1.2],
+                            ["South, best tilt (chosen)", result.kwp, result.annualGeneration, Math.round(result.kwp / 0.155), result.cost, result.payback],
+                            ["South, 10° tilt", result.kwp, result.annualGeneration * 0.9568, Math.round(result.kwp / 0.161), result.cost, result.payback * 1.071],
+                            ["East-west, 15°", result.kwp, result.annualGeneration * 0.8819, Math.round(result.kwp / 0.242), result.cost, result.payback * 1.143],
                           ] : [
-                            ["South, best tilt (chosen)", result.kwp, result.annualGeneration, 34, result.cost, result.payback],
-                            ["South, 10° tilt", result.kwp, result.annualGeneration * 0.93, 30, result.cost, result.payback * 1.07],
-                            ["East-west, 15°", result.kwp * 1.12, result.annualGeneration * 0.95, 26, result.cost * 1.09, result.payback * 1.13],
+                            ["South, best tilt (chosen)", Math.floor(result.kwp * 100) / 100, result.annualGeneration, Math.round(result.kwp * 6.79), result.cost, result.payback],
+                            ["South, 10° tilt", Math.ceil((result.kwp / 0.967) / 0.645) * 0.645, result.annualGeneration * 0.98995, Math.round(result.kwp * 5.988), result.cost * 1.0645, result.payback * 1.071],
+                            ["East-west, 15°", Math.ceil((result.kwp / 0.879) / 0.645) * 0.645, result.annualGeneration * 1.00357, Math.round(result.kwp * 5.453), result.cost * 1.1146, result.payback * 1.107],
                           ]).map((row) => (
                             <tr key={row[0] as string} className="border-b border-slate-100"><td className="py-2 pr-3 whitespace-nowrap">{row[0]}</td><td className="pr-3 whitespace-nowrap">{segment === "commercial" ? Number(row[1]).toFixed(1) : Number(row[1]).toFixed(2)} kWp</td><td className="pr-3 whitespace-nowrap">{number(Number(row[2]))}</td><td className="pr-3 whitespace-nowrap">{row[3]} m²</td><td className="pr-3 whitespace-nowrap">{money(Number(row[4]))}</td><td className="whitespace-nowrap">{Number(row[5]).toFixed(1)} yrs</td></tr>
                           ))}
@@ -998,11 +1670,11 @@ export default function CalculatorPage() {
                   <section className="rounded-xl border border-slate-200 bg-white p-5">
                     <h2 className="mb-3 font-serif text-lg font-bold">Roof layout sketch (seen from above)</h2>
                   {(() => {
-                    const maxCols = result.panels > 20 ? 14 : 5;
+                    const maxCols = result.panels > 20 ? 14 : 4;
                     const cols = Math.min(maxCols, result.panels);
                     const rows = Math.ceil(result.panels / maxCols);
-                    const widthM = (cols * 1.16).toFixed(1);
-                    const heightM = (rows === 1 ? 2.0 : (rows - 1) * 3.88 + 2.0).toFixed(1);
+                    const widthM = (cols * 1.15).toFixed(1);
+                    const heightM = (rows === 1 ? 2.1 : (rows - 1) * 3.38 + 2.1).toFixed(1);
                     const areaM2 = Math.round(Number(widthM) * Number(heightM));
                     return (
                       <div className="rounded-lg border border-slate-100 bg-white p-4">
@@ -1053,7 +1725,7 @@ export default function CalculatorPage() {
                   <p className="mt-1 text-sm text-slate-600">Download or print the complete estimate with calculations, charts, BOM, design assumptions and sources.</p>
                   <input type="text" placeholder="Your name (optional, printed on the PDF)" value={customerName} onChange={(e) => setCustomerName(e.target.value)} className="mt-3 w-full max-w-md rounded-lg border border-slate-200 px-3 py-2 text-sm" />
                   <div className="mt-3 flex flex-wrap gap-2">
-                    <button type="button" onClick={() => downloadEstimatePdf(result, city, systemType, customerName)} className="rounded-lg bg-[#f47b16] px-4 py-2 text-sm font-bold text-white">Download P2G estimate (PDF)</button>
+                    <button type="button" onClick={() => downloadEstimatePdf(result, city, systemType, customerName, { monthlyUnits, rate, buyback, selfUse, battery, pvYield, seasonalityWeights: monthlySeasonality, net25: cash[25]?.cumulative, segment, utilityMw, utilityTracking, coverage })} className="rounded-lg bg-[#f47b16] px-4 py-2 text-sm font-bold text-white">Download P2G estimate (PDF)</button>
                     <a href={`https://wa.me/923233182009?text=${waText}`} target="_blank" rel="noreferrer" className="rounded-lg bg-[#172037] px-4 py-2 text-sm font-bold text-white">Get this checked on WhatsApp</a>
                     <a href="/" className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold">Independent quotation review</a>
                   </div>
@@ -1073,19 +1745,26 @@ export default function CalculatorPage() {
             </section>
 
             <section className="mt-6 rounded-xl border border-slate-200 bg-white p-5">
-              <h2 className="mb-3 font-serif text-lg font-bold">Market rates used (updated 2026-04-20)</h2>
+              <h2 className="mb-3 font-serif text-lg font-bold">{segment === "commercial" ? "Rates and assumptions used" : "Market rates used (updated 2026-04-20)"}</h2>
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[600px] text-sm">
-                  <thead><tr className="border-b text-left text-slate-500"><th className="py-2">Item</th><th>Low – Typical – High</th><th>Notes</th></tr></thead>
+                  <thead><tr className="border-b text-left text-slate-500"><th className="py-2">{segment === "commercial" ? "Item" : "Item"}</th><th>{segment === "commercial" ? "Value" : "Low – Typical – High"}</th><th>Notes</th></tr></thead>
                   <tbody>
-                    {[
+                    {(segment === "commercial" ? [
+                      ["Turnkey EPC cost", "Rs 78 – 90 – 110 / W", "Panels, 3-phase inverters, structure, cables, protection, installation"],
+                      ["C&I tariffs", "B1, B2, B3, A-2", "NEPRA commercial & industrial daytime energy rates"],
+                      ["O&M", "1.6% / yr", "Annual cleaning, inspection and preventive maintenance"],
+                      ["Degradation", "1% yr 1, then 0.4% / yr", "Standard Tier-1 N-type module warranty curve"],
+                      ["Inverter replacement", "Year 12 (Rs 14,000 / kWac)", "Mid-life string inverter replacement allowance"],
+                      ["Net billing", "Up to 1 MW", "Exports credited at Rs 8.13/kWh; zero-export above 1 MW"],
+                    ] : [
                       ["Solar panels (645 W)", "Rs 38,000 – 41,200 – 49,800 / kWp", "Tier-1 N-type bifacial"],
                       ["Elevated structure", "Rs 22,000 / kWp", "Galvanised steel, 10–12 ft"],
                       ["On-grid inverter", "Rs 14,000 – 20,000 – 26,000 / kWp", "3-phase / 1-phase IP65"],
                       ["Hybrid inverter", "Rs 23,300 – 33,300 – 43,300 / kWp", "Dual MPPT + battery port"],
                       ["Lithium battery (5 kWh)", "Rs 250,000 / unit", "LiFePO4 48 V / HV"],
                       ["BOS, cables & earthing", "Rs 21,900 / kWp + Rs 50,000", "DC/AC SPD, breakers, earth pits"],
-                    ].map(([item, range, notes]) => (
+                    ]).map(([item, range, notes]) => (
                       <tr key={item} className="border-b border-slate-100"><td className="py-2 font-medium">{item}</td><td>{range}</td><td className="text-slate-500">{notes}</td></tr>
                     ))}
                   </tbody>
