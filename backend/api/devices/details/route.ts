@@ -21,10 +21,12 @@ const sources = {
     table: "solis_telemetry",
     serial: "inverter_sn",
     fields: ["solar_power_kw", "inverter_pac_output_kw", "inverter_temp_c", "grid_frequency_hz",
-      "battery_soc", "battery_power_kw", "pv1_voltage", "pv2_voltage", "pv3_voltage",
-      "pv1_current", "pv2_current", "pv3_current", "phase_a_voltage", "phase_b_voltage",
-      "phase_c_voltage", "phase_a_current", "phase_b_current", "phase_c_current"],
-    specs: ["inverter_model", "inverter_state"],
+      "inverter_dc_bus_voltage", "grid_power_factor", "solar_yield_today_kwh", "solar_yield_total_mwh",
+      "battery_soc", "battery_power_kw", "battery_voltage", "battery_charge_today_kwh", "battery_discharge_today_kwh",
+      "bypass_load_power_kw", "pv1_voltage", "pv2_voltage", "pv3_voltage", "pv4_voltage",
+      "pv1_current", "pv2_current", "pv3_current", "pv4_current", "pv1_power_w", "pv2_power_w", "pv3_power_w", "pv4_power_w",
+      "phase_a_voltage", "phase_b_voltage", "phase_c_voltage", "phase_a_current", "phase_b_current", "phase_c_current"],
+    specs: ["inverter_model", "inverter_state", "inverter_alarm_state", "datalogger_sn"],
   },
 } as const;
 
@@ -94,6 +96,13 @@ export async function GET(request: NextRequest) {
           if (latestValues[key] == null) latestValues[key] = summary[key];
         }
       }
+    }
+    if (kind === "inverter" && latestValues) {
+      const plant = await pool.query(`
+        SELECT station_name, datalogger_sn, installed_capacity_kw, grid_power_kw, load_power_kw
+        FROM solis_telemetry_latest WHERE station_id = $1 LIMIT 1
+      `, [station]);
+      Object.assign(latestValues, plant.rows[0] ?? {});
     }
     const byTime = new Map<string, Record<string, unknown>>(history.rows.map(row => [row.time, row]));
     if (kind === "inverter") {
