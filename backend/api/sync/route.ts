@@ -16,14 +16,34 @@ export async function GET(request: NextRequest) {
     }
 
     const result = await executeLiveSync();
+    const retryAfter = result.plants.find((plant: any) => plant.retryAfter)?.retryAfter;
     return NextResponse.json(result, {
-      headers: { "Cache-Control": "no-store, max-age=0" },
+      status: result.statusCode || (result.success ? 200 : 502),
+      headers: {
+        "Cache-Control": "no-store, max-age=0",
+        ...(retryAfter ? {"Retry-After": String(retryAfter)} : {}),
+      },
     });
   } catch (error: any) {
     console.error("Error in /api/sync:", error);
+    const upstreamStatus = Number(error?.status);
+    const status = Number.isInteger(upstreamStatus) && upstreamStatus >= 400 && upstreamStatus <= 599
+      ? upstreamStatus
+      : 500;
     return NextResponse.json(
-      { success: false, error: error.message },
-      { status: 500 }
+      {
+        success: false,
+        status,
+        error: error instanceof Error ? error.message : String(error),
+        ...(error?.upstreamCode ? {upstreamCode: String(error.upstreamCode)} : {}),
+      },
+      {
+        status,
+        headers: {
+          "Cache-Control": "no-store, max-age=0",
+          ...(error?.retryAfter ? {"Retry-After": String(error.retryAfter)} : {}),
+        },
+      }
     );
   }
 }

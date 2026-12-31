@@ -21,6 +21,22 @@ const SOLIS_KEY_ID = process.env.SOLIS_KEY_ID || "";
 
 let sessionCookie: string | null = null;
 
+class SolisUpstreamError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly upstreamCode?: string,
+    readonly retryAfter?: string,
+  ) {
+    super(message);
+    this.name = "SolisUpstreamError";
+  }
+}
+
+function isHttpErrorStatus(value: number) {
+  return Number.isInteger(value) && value >= 400 && value <= 599;
+}
+
 function md5Base64(str: string) {
   return crypto.createHash("md5").update(str, "utf8").digest("base64");
 }
@@ -79,10 +95,32 @@ function postRequest(apiPath: string, body: any): Promise<any> {
             sessionCookie = sessionCookie ? `${sessionCookie}; ${acwPart}` : acwPart;
           }
         }
+        const status = res.statusCode ?? 502;
+        const retryAfter = res.headers["retry-after"]?.toString();
         try {
-          resolve({ status: res.statusCode, json: JSON.parse(raw) });
+          const json = JSON.parse(raw);
+          const upstreamCode = json?.code == null ? undefined : String(json.code);
+          const codeStatus = Number(upstreamCode);
+          const hasHttpCode = isHttpErrorStatus(codeStatus);
+          if (status < 200 || status >= 300 || json?.success === false || hasHttpCode) {
+            const failureStatus = status < 200 || status >= 300
+              ? status
+              : hasHttpCode ? codeStatus : 502;
+            reject(new SolisUpstreamError(
+              String(json?.msg || json?.message || `SolisCloud request failed (HTTP ${failureStatus}).`),
+              failureStatus,
+              upstreamCode,
+              retryAfter,
+            ));
+            return;
+          }
+          resolve({ status, json });
         } catch {
-          resolve({ status: res.statusCode, rawText: raw.slice(0, 100) });
+          if (status < 200 || status >= 300) {
+            reject(new SolisUpstreamError(`SolisCloud request failed (HTTP ${status}).`, status, undefined, retryAfter));
+            return;
+          }
+          resolve({ status, rawText: raw.slice(0, 100) });
         }
       });
     });
@@ -442,12 +480,24 @@ export async function executeLiveSync() {
         stationId: p.id,
         name: p.name,
         error: err.message,
+        status: err instanceof SolisUpstreamError ? err.status : 500,
+        ...(err instanceof SolisUpstreamError ? {upstreamStatus: err.status} : {}),
+        ...(err instanceof SolisUpstreamError && err.upstreamCode ? {upstreamCode: err.upstreamCode} : {}),
+        ...(err instanceof SolisUpstreamError && err.retryAfter ? {retryAfter: err.retryAfter} : {}),
       });
     }
   }
 
+  const failedPlants = results.filter(result => "error" in result);
+  const upstreamFailure = failedPlants.find(result => "upstreamStatus" in result);
+  const statusFailure = failedPlants.find(result => "status" in result);
+  const upstreamStatus = Number((upstreamFailure as {upstreamStatus?: number} | undefined)?.upstreamStatus);
+  const fallbackStatus = Number((statusFailure as {status?: number} | undefined)?.status);
+  const statusCode = failedPlants.length === 0 ? 200 : upstreamStatus || fallbackStatus || 502;
+
   return {
-    success: true,
+    success: failedPlants.length === 0,
+    statusCode,
     syncDate: todayDateStr,
     durationMs: Date.now() - startTime,
     plants: results,

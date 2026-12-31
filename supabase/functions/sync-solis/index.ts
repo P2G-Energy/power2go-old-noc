@@ -48,6 +48,30 @@ const PLANTS = [
 
 type Session = { cookies?: Map<string, string>; token?: string };
 
+class SolisApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly upstreamCode?: string,
+    readonly retryAfter?: string,
+  ) {
+    super(message);
+    this.name = "SolisApiError";
+  }
+}
+
+function failureFields(error: unknown) {
+  if (error instanceof SolisApiError) {
+    return {
+      error: error.message,
+      upstreamStatus: error.status,
+      ...(error.upstreamCode ? {upstreamCode: error.upstreamCode} : {}),
+      ...(error.retryAfter ? {retryAfter: error.retryAfter} : {}),
+    };
+  }
+  return {error: error instanceof Error ? error.message : String(error)};
+}
+
 function findToken(value: unknown, depth = 0): string | undefined {
   if (!value || typeof value !== "object" || depth > 5) return;
   for (const [key, entry] of Object.entries(value)) {
@@ -136,13 +160,36 @@ async function postRequest(session: Session, apiPath: string, body: Record<strin
   }
 
   const text = await res.text();
+  let json: any;
   try {
-    const json = JSON.parse(text);
-    session.token = findToken(json) || res.headers.get("token") || session.token;
-    return json;
+    json = JSON.parse(text);
   } catch {
+    if (!res.ok) {
+      throw new SolisApiError(
+        `SolisCloud request failed (HTTP ${res.status}).`,
+        res.status,
+        undefined,
+        res.headers.get("retry-after") ?? undefined,
+      );
+    }
     return { status: res.status, rawText: text.slice(0, 100) };
   }
+
+  const upstreamCode = json?.code == null ? undefined : String(json.code);
+  const codeStatus = Number(upstreamCode);
+  const hasHttpCode = Number.isInteger(codeStatus) && codeStatus >= 400 && codeStatus <= 599;
+  if (!res.ok || json?.success === false || hasHttpCode) {
+    const status = !res.ok
+      ? res.status
+      : hasHttpCode
+        ? codeStatus
+        : 502;
+    const message = String(json?.msg || json?.message || `SolisCloud request failed (HTTP ${status}).`);
+    throw new SolisApiError(message, status, upstreamCode, res.headers.get("retry-after") ?? undefined);
+  }
+
+  session.token = findToken(json) || res.headers.get("token") || session.token;
+  return json;
 }
 
 function getPktDateStr(): string {
@@ -645,7 +692,7 @@ serve(async (req: Request) => {
         if (!login?.success) throw new Error("Solis login failed");
       } catch (error) {
         console.error("Solis account login failed", account.label, error instanceof Error ? error.message : String(error));
-        return account.plants.map(plant => ({ plant: plant.name, error: "Solis account login failed" }));
+        return account.plants.map(plant => ({ plant: plant.name, ...failureFields(error) }));
       }
       const accountResults = [];
       for (let i = 0; i < account.plants.length; i += 2) {
@@ -653,7 +700,7 @@ serve(async (req: Request) => {
           (async () => {
             const bms = await syncBms(session, plant, todayDateStr, new Date().getMinutes() % 10 === 0);
             const result = await syncPlant(session, plant, todayDateStr, monthStr).catch(error => ({
-              plant: plant.name, error: error instanceof Error ? error.message : String(error?.code ?? "Plant sync failed"),
+              plant: plant.name, ...failureFields(error),
             }));
             return { ...result, bmsPacks: bms.packs, bmsErrors: bms.errors,
               inverterSnapshots: bms.inverterSnapshots, inverterPoints: bms.inverterPoints, inverterErrors: bms.inverterErrors };
@@ -669,6 +716,10 @@ serve(async (req: Request) => {
     // successful run into a 502, causing the scheduler to report failures
     // every 15 minutes.
     const success = results.every(result => !("error" in result));
+    const statusFailure = results.find(result => "error" in result && "upstreamStatus" in result);
+    const statusFailureFields = statusFailure as {upstreamStatus?: number; retryAfter?: string} | undefined;
+    const status = success ? 200 : Number(statusFailureFields?.upstreamStatus) || 502;
+    const retryAfter = statusFailureFields?.retryAfter;
     const warnings = results.flatMap(result => {
       if (!("bmsErrors" in result)) return [];
       if ((result.bmsErrors ?? 0) === 0 && (result.inverterErrors ?? 0) === 0) return [];
@@ -679,16 +730,28 @@ serve(async (req: Request) => {
       }];
     });
     return new Response(
-      JSON.stringify({ success, timestamp: new Date().toISOString(), synced: results, warnings }),
+      JSON.stringify({ success, status, timestamp: new Date().toISOString(), synced: results, warnings }),
       {
-        status: success ? 200 : 502,
-        headers: { "Content-Type": "application/json" },
+        status,
+        headers: {
+          "Content-Type": "application/json",
+          ...(retryAfter ? {"Retry-After": String(retryAfter)} : {}),
+        },
       }
     );
   } catch (err: any) {
-    return new Response(JSON.stringify({ error: err.message }), {
-      status: 500,
-      headers: { "Content-Type": "application/json" },
+    const status = err instanceof SolisApiError ? err.status : 500;
+    return new Response(JSON.stringify({
+      success: false,
+      status,
+      error: err instanceof Error ? err.message : String(err),
+      ...(err instanceof SolisApiError && err.upstreamCode ? {upstreamCode: err.upstreamCode} : {}),
+    }), {
+      status,
+      headers: {
+        "Content-Type": "application/json",
+        ...(err instanceof SolisApiError && err.retryAfter ? {"Retry-After": err.retryAfter} : {}),
+      },
     });
   } finally {
     await releaseSyncLock();
