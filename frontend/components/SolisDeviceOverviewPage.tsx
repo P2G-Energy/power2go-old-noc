@@ -37,7 +37,8 @@ export interface DeviceBatteryItem {
   socPercent: number | null;
   powerKw: number | null;
   voltageV: number | null;
-  temperatureC: number | null;
+  maxCellTempC: number | null;
+  minCellTempC: number | null;
   plantName: string;
   plantId: string;
 }
@@ -64,6 +65,16 @@ type DeviceCategoryTab =
   | "Grid Cabinet"
   | "Weather Station"
   | "Meter";
+
+interface GridReading {
+  stationId: string;
+  plantName: string | null;
+  gridPowerKw: number | null;
+  recordedAt: string | null;
+  dailyImportKwh: number | null;
+  dailyExportKwh: number | null;
+  energyDate: string | null;
+}
 
 function finiteNumber(value: unknown): number | null {
   if (value === null || value === undefined || value === "") return null;
@@ -106,7 +117,7 @@ export default function SolisDeviceOverviewPage({
   const [isExpandedFilters, setIsExpandedFilters] = useState(false);
 
   // Sorting - default to natural order as in reference UI
-  const [sortField, setSortField] = useState<string>("");
+  const [sortField, setSortField] = useState<string>(initialTab === "Battery" ? "socPercent" : "dailyYieldKwh");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
   const [isSortOpen, setIsSortOpen] = useState(false);
 
@@ -116,6 +127,7 @@ export default function SolisDeviceOverviewPage({
   const [fleetError, setFleetError] = useState("");
   const [fleetInverters, setFleetInverters] = useState<DeviceInverterItem[]>([]);
   const [fleetBatteries, setFleetBatteries] = useState<DeviceBatteryItem[]>([]);
+  const [gridReadings, setGridReadings] = useState<GridReading[]>([]);
   const inverterCatalog = fleetInverters;
   const batteryCatalog = fleetBatteries;
 
@@ -123,7 +135,10 @@ export default function SolisDeviceOverviewPage({
     setIsFleetLoading(true);
     setFleetError("");
     try {
-      const response = await fetch("/api/devices/fleet", { cache: "no-store", signal });
+      const [response, gridResponse] = await Promise.all([
+        fetch("/api/devices/fleet", { cache: "no-store", signal }),
+        fetch("/api/devices/grid-readings", { cache: "no-store", signal }),
+      ]);
       if (!response.ok) throw new Error(`Device fleet request failed (${response.status}).`);
       const data = await response.json();
       if (!data.success) throw new Error(data.error || "Device fleet could not be loaded.");
@@ -140,9 +155,14 @@ export default function SolisDeviceOverviewPage({
         status: "Offline", name: "Battery", sn: String(row.battery_sn), model: row.battery_type || "—",
         capacityKwh: finiteNumber(row.rated_kwh), socPercent: finiteNumber(row.soc_percent),
         powerKw: finiteNumber(row.bms_power_kw), voltageV: finiteNumber(row.battery_voltage),
-        temperatureC: finiteNumber(row.avg_temp_c), plantName: row.station_name || row.station_id || "—",
+        maxCellTempC: finiteNumber(row.max_temp_c), minCellTempC: finiteNumber(row.min_temp_c),
+        plantName: row.station_name || row.station_id || "—",
         plantId: String(row.station_id || ""),
       })));
+      if (gridResponse.ok) {
+        const gridData = await gridResponse.json();
+        if (gridData.success) setGridReadings(gridData.readings || []);
+      }
     } catch (error) {
       if (!signal?.aborted) setFleetError(error instanceof Error ? error.message : "Device fleet could not be loaded.");
     } finally {
@@ -158,7 +178,7 @@ export default function SolisDeviceOverviewPage({
 
   const [deviceTelemetry, setDeviceTelemetry] = useState<{
     inverters: {sn: string; powerKw: number | null; recordedAt: string | null; model?: string | null; state?: string | null; alarmState?: string | null; dailyYieldKwh?: number | null; totalYieldMwh?: number | null; ratedPowerKw?: number | string | null}[];
-    batteries: ({sn: string; recordedAt?: string | null} & Partial<Pick<DeviceBatteryItem, "powerKw" | "voltageV" | "temperatureC" | "socPercent">>)[];
+    batteries: ({sn: string; recordedAt?: string | null} & Partial<Pick<DeviceBatteryItem, "powerKw" | "voltageV" | "maxCellTempC" | "minCellTempC" | "socPercent">>)[];
   }>({inverters: [], batteries: []});
   const loadDeviceTelemetry = useCallback(async (signal?: AbortSignal) => {
     const params = new URLSearchParams();
@@ -187,7 +207,8 @@ export default function SolisDeviceOverviewPage({
       status: fresh ? "Online" as const : "Offline" as const,
       powerKw: fresh ? live?.powerKw ?? battery.powerKw : null,
       voltageV: fresh ? live?.voltageV ?? battery.voltageV : null,
-      temperatureC: fresh ? live?.temperatureC ?? battery.temperatureC : null,
+      maxCellTempC: fresh ? live?.maxCellTempC ?? battery.maxCellTempC : null,
+      minCellTempC: fresh ? live?.minCellTempC ?? battery.minCellTempC : null,
       socPercent: fresh ? live?.socPercent ?? battery.socPercent : null,
     };
   }), [batteryCatalog, deviceTelemetry.batteries]);
@@ -199,7 +220,10 @@ export default function SolisDeviceOverviewPage({
     if (seriesFilter.trim() && !battery.model.toLowerCase().includes(seriesFilter.trim().toLowerCase())) return false;
     if (modelFilter.trim() && !battery.model.toLowerCase().includes(modelFilter.trim().toLowerCase())) return false;
     return true;
-  }), [batteries, statusFilter, searchSn, seriesFilter, modelFilter]);
+  }).sort((a, b) => {
+    const diff = (a.socPercent ?? -Infinity) - (b.socPercent ?? -Infinity);
+    return sortDir === "asc" ? diff : -diff;
+  }), [batteries, statusFilter, searchSn, seriesFilter, modelFilter, sortDir]);
 
   const formatReading = (value: number | null | undefined, unit: string) =>
     value == null ? "—" : `${value} ${unit}`;
@@ -290,7 +314,7 @@ export default function SolisDeviceOverviewPage({
 
   // Export CSV
   const handleExportCSV = () => {
-    const headers = ["Device SN", "Plant", "Power (kW)", "SOC (%)", "Voltage (V)", "Temperature (°C)", "Recorded At"];
+    const headers = ["Device SN", "Plant", "Power (kW)", "SOC (%)", "Voltage (V)", "Max Cell Temp (°C)", "Min Cell Temp (°C)", "Recorded At"];
     const directory = activeTab === "Inverter" ? filteredInverters : activeTab === "Battery" ? filteredBatteries : [];
     const rows = directory.map(device => {
       const inverter = activeTab === "Inverter" ? device as DeviceInverterItem : undefined;
@@ -299,7 +323,7 @@ export default function SolisDeviceOverviewPage({
         ? deviceTelemetry.inverters.find(row => row.sn === device.sn)?.recordedAt
         : deviceTelemetry.batteries.find(row => row.sn === device.sn)?.recordedAt;
       return [device.sn, device.plantName, inverter?.powerKw ?? battery?.powerKw, battery?.socPercent,
-        battery?.voltageV, battery?.temperatureC, recordedAt].map(value => String(value ?? ""));
+        battery?.voltageV, battery?.maxCellTempC, battery?.minCellTempC, recordedAt].map(value => String(value ?? ""));
     });
 
     const csvContent =
@@ -376,12 +400,11 @@ export default function SolisDeviceOverviewPage({
         </div>
         <div className="flex items-center justify-end gap-2 bg-[#f7f9fa] px-3 py-1.5 relative">
           <div className="relative mr-auto shrink-0" data-device-sort>
-            <button type="button" onClick={() => setIsSortOpen((open) => !open)} className={`flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition-all ${sortField === "powerKw" ? "border-emerald-200 bg-emerald-50/50 text-emerald-600" : "border-emerald-200/90 bg-emerald-50/50 text-[#10b981]"}`}>
-              <span>{sortField === "powerKw" ? "Sort: Highest Power Generation" : "Sort: Default Order"}</span><ChevronDown className={`h-3.5 w-3.5 transition-transform ${isSortOpen ? "rotate-180" : ""}`} />
+            <button type="button" onClick={() => setIsSortOpen((open) => !open)} className={`flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition-all ${sortField === "dailyYieldKwh" || sortField === "socPercent" ? "border-emerald-200 bg-emerald-50/50 text-emerald-600" : "border-emerald-200/90 bg-emerald-50/50 text-[#10b981]"}`}>
+              <span>{activeTab === "Battery" ? "Sort: Highest SOC" : "Sort: Highest Daily Yield"}</span><ChevronDown className={`h-3.5 w-3.5 transition-transform ${isSortOpen ? "rotate-180" : ""}`} />
             </button>
             {isSortOpen && <div className="absolute right-0 top-full z-50 mt-1 w-56 overflow-hidden rounded-xl border border-gray-100 bg-white py-1.5 text-xs shadow-xl">
-              <button type="button" onClick={() => { setSortField(""); setSortDir("desc"); setIsSortOpen(false); }} className={`block w-full px-3.5 py-2 text-left hover:bg-emerald-50/50 ${sortField === "" ? "bg-emerald-50/30 font-bold text-emerald-600" : "text-slate-700"}`}>Default Order</button>
-              <button type="button" onClick={() => { setSortField("powerKw"); setSortDir("desc"); setIsSortOpen(false); }} className={`block w-full px-3.5 py-2 text-left hover:bg-emerald-50/50 ${sortField === "powerKw" ? "bg-emerald-50/30 font-bold text-emerald-600" : "text-slate-700"}`}>Highest Power Generation</button>
+              <button type="button" onClick={() => { setSortField(activeTab === "Battery" ? "socPercent" : "dailyYieldKwh"); setSortDir("desc"); setIsSortOpen(false); }} className="block w-full px-3.5 py-2 text-left font-bold text-emerald-600 hover:bg-emerald-50/50">{activeTab === "Battery" ? "Highest SOC" : "Highest Daily Yield"}</button>
             </div>}
           </div>
           <label className="shrink-0 text-[11px] font-semibold text-slate-400">Device type</label>
@@ -390,7 +413,7 @@ export default function SolisDeviceOverviewPage({
               <Filter className="h-3.5 w-3.5" /><span>{activeTab}</span><ChevronDown className={`h-3.5 w-3.5 transition-transform ${isDeviceTypeOpen ? "rotate-180" : ""}`} />
             </button>
             {isDeviceTypeOpen && <div className="absolute right-0 top-full z-50 mt-1 w-52 overflow-hidden rounded-xl border border-gray-100 bg-white py-1.5 text-xs shadow-xl">
-              {(["Inverter", "Battery", "Datalogger", "EPM", "Grid Cabinet", "Weather Station", "Meter"] as DeviceCategoryTab[]).map((tab) => <button key={tab} type="button" onClick={() => { setActiveTab(tab); setStatusFilter("Total"); setIsDeviceTypeOpen(false); }} className={`block w-full px-3.5 py-2 text-left whitespace-nowrap hover:bg-emerald-50/50 ${activeTab === tab ? "bg-emerald-50/30 font-bold text-emerald-600" : "text-slate-700"}`}>{tab}</button>)}
+              {(["Inverter", "Battery", "Datalogger", "EPM", "Grid Cabinet", "Weather Station", "Meter"] as DeviceCategoryTab[]).map((tab) => <button key={tab} type="button" onClick={() => { setActiveTab(tab); if (tab === "Battery" || tab === "Inverter") { setSortField(tab === "Battery" ? "socPercent" : "dailyYieldKwh"); setSortDir("desc"); } setStatusFilter("Total"); setIsDeviceTypeOpen(false); }} className={`block w-full px-3.5 py-2 text-left whitespace-nowrap hover:bg-emerald-50/50 ${activeTab === tab ? "bg-emerald-50/30 font-bold text-emerald-600" : "text-slate-700"}`}>{tab}</button>)}
             </div>}
           </div>
         </div>
@@ -420,6 +443,10 @@ export default function SolisDeviceOverviewPage({
                 key={tab}
                 onClick={() => {
                   setActiveTab(tab);
+                  if (tab === "Battery" || tab === "Inverter") {
+                    setSortField(tab === "Battery" ? "socPercent" : "dailyYieldKwh");
+                    setSortDir("desc");
+                  }
                   setStatusFilter("Total");
                 }}
                 className={`text-sm whitespace-nowrap transition-all relative py-1 ${
@@ -724,10 +751,11 @@ export default function SolisDeviceOverviewPage({
                 <tr className="border-b border-gray-100 text-slate-500 font-medium">
                   <th className="py-3 px-3">Status</th>
                   <th className="py-3 px-3">Battery SN</th>
-                  <th className="py-3 px-3">SOC (%)</th>
+                  <th className="py-3 px-3 cursor-pointer select-none" onClick={() => toggleSort("socPercent")}>SOC (%) <ArrowUpDown className="inline h-3 w-3 text-slate-400" /></th>
                   <th className="py-3 px-3">Power (kW)</th>
                   <th className="py-3 px-3">Voltage (V)</th>
-                  <th className="py-3 px-3">Temp (Â°C)</th>
+                  <th className="py-3 px-3">Max Cell Temp (°C)</th>
+                  <th className="py-3 px-3">Min Cell Temp (°C)</th>
                   <th className="py-3 px-3">Plant</th>
                   <th className="py-3 px-3 text-center">Operation</th>
                 </tr>
@@ -763,7 +791,8 @@ export default function SolisDeviceOverviewPage({
                     </td>
                     <td data-label="Power" className="py-3.5 px-3 whitespace-nowrap font-medium">{formatReading(bat.powerKw, "kW")}</td>
                     <td data-label="Voltage" className="py-3.5 px-3 whitespace-nowrap font-mono">{formatReading(bat.voltageV, "V")}</td>
-                    <td data-label="Temperature" className="py-3.5 px-3 whitespace-nowrap">{formatReading(bat.temperatureC, "°C")}</td>
+                    <td data-label="Max Cell Temp" className="py-3.5 px-3 whitespace-nowrap">{formatReading(bat.maxCellTempC, "°C")}</td>
+                    <td data-label="Min Cell Temp" className="py-3.5 px-3 whitespace-nowrap">{formatReading(bat.minCellTempC, "°C")}</td>
                     <td data-label="Plant" className="py-3.5 px-3 whitespace-nowrap">
                       <button
                         onClick={() => {
@@ -789,12 +818,21 @@ export default function SolisDeviceOverviewPage({
                     </td>
                   </tr>
                 ))}
-                {!isFleetLoading && filteredBatteries.length === 0 && <tr><td colSpan={8} className="px-4 py-10 text-center text-slate-500">{fleetError || "No battery telemetry is available."}</td></tr>}
+                {!isFleetLoading && filteredBatteries.length === 0 && <tr><td colSpan={9} className="px-4 py-10 text-center text-slate-500">{fleetError || "No battery telemetry is available."}</td></tr>}
               </tbody>
             </table>
           </div>
           </>
-        ) : activeTab === "Datalogger" || activeTab === "Meter" ? (
+        ) : activeTab === "Meter" ? (
+          <div className="overflow-x-auto rounded-xl border border-slate-100">
+            <div className="border-b border-slate-100 bg-slate-50 px-4 py-3 text-xs text-slate-500">Plant grid readings from recorded inverter telemetry and daily energy. Separate physical meter serial or phase readings are not stored in this data source.</div>
+            <table className="w-full min-w-[760px] text-left text-xs">
+              <thead><tr className="border-b border-gray-100 text-slate-500"><th className="px-4 py-3">Plant</th><th className="px-4 py-3">Grid Power</th><th className="px-4 py-3">Daily Import</th><th className="px-4 py-3">Daily Export</th><th className="px-4 py-3">Reading Time</th><th className="px-4 py-3">Energy Date</th></tr></thead>
+              <tbody className="divide-y divide-gray-50">{gridReadings.map((reading) => <tr key={reading.stationId} className="text-slate-700"><td className="px-4 py-3 font-medium">{reading.plantName || reading.stationId}</td><td className="px-4 py-3">{isFreshReading(reading.recordedAt) ? formatReading(reading.gridPowerKw, "kW") : "—"}</td><td className="px-4 py-3">{formatReading(reading.dailyImportKwh, "kWh")}</td><td className="px-4 py-3">{formatReading(reading.dailyExportKwh, "kWh")}</td><td className="px-4 py-3">{formatRecordedTime(reading.recordedAt)}</td><td className="px-4 py-3">{reading.energyDate ? String(reading.energyDate).slice(0, 10) : "—"}</td></tr>)}
+              {!isFleetLoading && gridReadings.length === 0 && <tr><td colSpan={6} className="px-4 py-10 text-center text-slate-500">No plant grid readings are recorded.</td></tr>}</tbody>
+            </table>
+          </div>
+        ) : activeTab === "Datalogger" ? (
           <div className="py-12 text-center text-sm text-slate-500">
             No live {activeTab.toLowerCase()} telemetry source is connected.
           </div>

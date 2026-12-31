@@ -34,7 +34,8 @@ export async function GET(request: NextRequest) {
       `, [serials]),
       pool.query(`
         SELECT DISTINCT ON (battery_sn) battery_sn AS sn, bms_power_kw::float AS "powerKw",
-               battery_voltage::float AS "voltageV", avg_temp_c::float AS "temperatureC",
+               battery_voltage::float AS "voltageV", max_temp_c::float AS "maxCellTempC",
+               min_temp_c::float AS "minCellTempC",
                soc_percent::float AS "socPercent", recorded_at AS "recordedAt"
         FROM ${bmsReadSource} AS solis_bms_telemetry
         WHERE battery_sn = ANY($1::text[])
