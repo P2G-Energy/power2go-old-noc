@@ -7,10 +7,13 @@ const sources = {
     table: `${bmsReadSource} AS solis_bms_telemetry`,
     serial: "battery_sn",
     fields: ["soc_percent", "soh_percent", "battery_voltage", "battery_current",
+      "bms_state", "bms_alarm", "loop_cycles",
       "bms_power_kw", "avg_temp_c", "charge_current_limit", "discharge_current_limit",
+      "charging_voltage_target", "discharge_cutoff_soc", "charge_reserve_soc",
+      "uvp_protection_v", "ovp_protection_v", "fcv_float_v", "acv_absorption_v",
       "rated_kwh", "min_cell_voltage", "max_cell_voltage", "min_temp_c", "max_temp_c",
       "min_cell_location", "max_cell_location", "min_temp_location", "max_temp_location",
-      "loop_cycles", "bms_state", "capacity_ah", "module_count", "string_count",
+      "cell_voltage_delta_mv", "capacity_ah", "module_count", "string_count",
       "discharge_cutoff_voltage"],
     specs: ["battery_type", "inverter_sn"],
   },
@@ -31,30 +34,67 @@ export async function GET(request: NextRequest) {
   const serial = params.get("sn") || "";
   const kind = params.get("kind");
   const date = params.get("date") || "";
+  const period = params.get("period") || "day";
+  const rangeStart = params.get("rangeStart") || "";
+  const rangeEnd = params.get("rangeEnd") || "";
+  const isValidDate = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value;
   if (!/^\d{1,24}$/.test(station) || !/^[\w-]{1,64}$/.test(serial) ||
       (kind !== "battery" && kind !== "inverter") ||
-      !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
-      !Number.isFinite(Date.parse(date)) || new Date(date).toISOString().slice(0, 10) !== date) {
+      !isValidDate(date) ||
+      !["day", "month", "year", "lifetime", "custom"].includes(period) ||
+      (period === "custom" && (!isValidDate(rangeStart) || !isValidDate(rangeEnd) || rangeStart > rangeEnd))) {
     return NextResponse.json({ success: false, error: "Invalid device or date." }, { status: 400 });
   }
 
   const { table, serial: serialColumn, fields, specs } = sources[kind];
+  const historyFields = fields.filter(field => !["min_cell_location", "max_cell_location", "min_temp_location", "max_temp_location"].includes(field));
   const scope = `station_id = $1 AND ${serialColumn} = $2`;
+  const timeGroup = period === "day"
+    ? "to_char(date_trunc('hour', local_time) + (extract(minute FROM local_time)::int / 5) * interval '5 minutes', 'HH24:MI')"
+    : period === "month"
+      ? "to_char(date_trunc('hour', local_time), 'DD HH24:00')"
+      : period === "lifetime"
+        ? "to_char(date_trunc('month', local_time), 'YYYY-MM')"
+        : "to_char(date_trunc('day', local_time), 'YYYY-MM-DD')";
+  const rangeStartSql = period === "day" ? "$3::date::timestamp AT TIME ZONE 'Asia/Karachi'"
+    : period === "month" ? "date_trunc('month', $3::date)::timestamp AT TIME ZONE 'Asia/Karachi'"
+      : period === "year" ? "date_trunc('year', $3::date)::timestamp AT TIME ZONE 'Asia/Karachi'"
+        : period === "custom" ? "$4::date::timestamp AT TIME ZONE 'Asia/Karachi'" : null;
+  const rangeEndSql = period === "day" ? "($3::date + 1)::timestamp AT TIME ZONE 'Asia/Karachi'"
+    : period === "month" ? "(date_trunc('month', $3::date) + interval '1 month')::timestamp AT TIME ZONE 'Asia/Karachi'"
+      : period === "year" ? "(date_trunc('year', $3::date) + interval '1 year')::timestamp AT TIME ZONE 'Asia/Karachi'"
+        : period === "custom" ? "($5::date + 1)::timestamp AT TIME ZONE 'Asia/Karachi'" : "($3::date + 1)::timestamp AT TIME ZONE 'Asia/Karachi'";
+  const historyParams = period === "custom" ? [station, serial, date, rangeStart, rangeEnd] : [station, serial, date];
   try {
-  const [latest, history] = await Promise.all([
+    const [latest, history] = await Promise.all([
       pool.query(`SELECT recorded_at, ${[...specs, ...fields].join(", ")}
         FROM ${table} WHERE ${scope}
         ORDER BY recorded_at DESC LIMIT 1`, [station, serial]),
-      pool.query(`SELECT to_char(date_trunc('hour', local_time) +
-          (extract(minute FROM local_time)::int / 5) * interval '5 minutes', 'HH24:MI') AS time,
-          ${fields.map(field => `avg(${field})::float AS ${field}`).join(", ")}
+      pool.query(`SELECT ${timeGroup} AS time,
+          ${historyFields.map(field => `avg(${field})::float AS ${field}`).join(", ")}
         FROM (
-          SELECT recorded_at AT TIME ZONE 'Asia/Karachi' AS local_time, ${fields.join(", ")}
+          SELECT recorded_at AT TIME ZONE 'Asia/Karachi' AS local_time, ${historyFields.join(", ")}
           FROM ${table} WHERE ${scope}
-          AND recorded_at >= ($3::date::timestamp AT TIME ZONE 'Asia/Karachi')
-          AND recorded_at < (($3::date + 1)::timestamp AT TIME ZONE 'Asia/Karachi')
-        ) readings GROUP BY 1 ORDER BY 1`, [station, serial, date]),
+          AND ${rangeStartSql ? `recorded_at >= (${rangeStartSql}) AND ` : ""}recorded_at < (${rangeEndSql})
+        ) readings GROUP BY 1 ORDER BY 1`, historyParams),
     ]);
+    const latestValues = latest.rows[0] ? { ...latest.rows[0] } : null;
+    if (kind === "battery" && latestValues?.recorded_at) {
+      const cellSummary = await pool.query(`
+        SELECT min_cell_voltage, max_cell_voltage, cell_voltage_delta_mv,
+               min_cell_location, max_cell_location, min_temp_c, max_temp_c,
+               min_temp_location, max_temp_location
+        FROM solis_bms_cell_temperature_10m
+        WHERE station_id = $1 AND battery_sn = $2 AND recorded_at <= $3
+        ORDER BY recorded_at DESC LIMIT 1
+      `, [station, serial, latestValues.recorded_at]);
+      const summary = cellSummary.rows[0];
+      if (summary) {
+        for (const key of ["min_cell_voltage", "max_cell_voltage", "cell_voltage_delta_mv", "min_cell_location", "max_cell_location", "min_temp_c", "max_temp_c", "min_temp_location", "max_temp_location"]) {
+          if (latestValues[key] == null) latestValues[key] = summary[key];
+        }
+      }
+    }
     const byTime = new Map<string, Record<string, unknown>>(history.rows.map(row => [row.time, row]));
     if (kind === "inverter") {
       const archived = await pool.query(`
@@ -79,8 +119,9 @@ export async function GET(request: NextRequest) {
       }
     }
     let batteryLevel = null;
+    let dataloggerSn = null;
     if (kind === "battery") {
-      const levels = await pool.query(`
+      const [levels, plant] = await Promise.all([pool.query(`
         SELECT
           SUM(battery_charge_kwh) FILTER (WHERE energy_date = $2::date)::float AS "chargeDay",
           SUM(battery_discharge_kwh) FILTER (WHERE energy_date = $2::date)::float AS "dischargeDay",
@@ -90,11 +131,12 @@ export async function GET(request: NextRequest) {
           SUM(battery_discharge_kwh) FILTER (WHERE date_trunc('year', energy_date) = date_trunc('year', $2::date))::float AS "dischargeYear"
         FROM solis_daily_energy WHERE station_id = $1
           AND energy_date >= date_trunc('year', $2::date)::date AND energy_date <= $2::date
-      `, [station, date]);
+      `, [station, date]), pool.query(`SELECT datalogger_sn FROM solis_telemetry_latest WHERE station_id = $1 LIMIT 1`, [station])]);
       batteryLevel = levels.rows[0] ?? null;
+      dataloggerSn = plant.rows[0]?.datalogger_sn ?? null;
     }
     return NextResponse.json(
-      { success: true, latest: latest.rows[0] ?? null, history: [...byTime.values()], batteryLevel },
+      { success: true, latest: latestValues, history: [...byTime.values()], batteryLevel, dataloggerSn },
       { headers: { "Cache-Control": "private, max-age=30, stale-while-revalidate=120" } }
     );
   } catch (error) {
