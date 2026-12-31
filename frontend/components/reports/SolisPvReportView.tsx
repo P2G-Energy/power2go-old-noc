@@ -64,14 +64,14 @@ export default function SolisPvReportView() {
     return {
       ...row,
       installed: capacity > 0 ? Math.round(capacity) : null,
-      import: Math.round(Number(row.importKwh) || 0),
+      import: Number((Number(row.importKwh) || 0).toFixed(1)),
       consumption: Math.round(Number(row.consumptionKwh) || 0),
       discharge: Math.round(Number(row.dischargeKwh) || 0),
       charge: Math.round(Number(row.chargeKwh) || 0),
       actualGen: Math.round(Number(row.actualGenKwh) || 0),
       efficiency: row.efficiencyPct == null ? null : Math.round(Number(row.efficiencyPct)),
       generation4h: row.generation4hKwh == null ? null : Math.round(Number(row.generation4hKwh)),
-      export: Math.round(Number(row.exportKwh) || 0),
+      export: Number((Number(row.exportKwh) || 0).toFixed(1)),
     };
   }) ?? [];
 
