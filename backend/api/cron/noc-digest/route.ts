@@ -17,43 +17,51 @@ function configuredRecipients(): string[] {
 
 async function evaluateConfiguredEnergyAlarms() {
   try {
-    const settingsRes = await pool.query(`
-      SELECT station_id, enabled, generation_threshold_kwh, charge_threshold_kwh, discharge_threshold_kwh, email_enabled, in_app_enabled, alarm_types
-      FROM noc_alarm_settings
-      WHERE enabled = TRUE
-    `);
-    if (settingsRes.rows.length === 0) return;
-
     const yesterday = new Date(Date.now() + 5 * 3600 * 1000);
     yesterday.setUTCDate(yesterday.getUTCDate() - 1);
     const dateKey = yesterday.toISOString().slice(0, 10);
-    const energyRes = await pool.query(`
-      SELECT station_id, COALESCE(SUM(solar_pv_kwh), 0)::numeric AS generation_kwh,
-             COALESCE(SUM(battery_charge_kwh), 0)::numeric AS charge_kwh,
-             COALESCE(SUM(battery_discharge_kwh), 0)::numeric AS discharge_kwh
-      FROM solis_daily_energy
-      WHERE energy_date = $1::date
-      GROUP BY station_id
+    await pool.query(`
+      WITH energy AS (
+        SELECT station_id,
+          COALESCE(SUM(solar_pv_kwh), 0)::numeric AS generation_kwh,
+          COALESCE(SUM(battery_charge_kwh), 0)::numeric AS charge_kwh,
+          COALESCE(SUM(battery_discharge_kwh), 0)::numeric AS discharge_kwh
+        FROM solis_daily_energy
+        WHERE energy_date = $1::date
+        GROUP BY station_id
+      ), checks AS (
+        SELECT s.station_id, COALESCE(p.station_name, s.station_id) AS station_name,
+          v.category, v.label, v.value_kwh, v.threshold_kwh
+        FROM noc_alarm_settings s
+        LEFT JOIN energy e ON e.station_id = s.station_id
+        LEFT JOIN solis_telemetry_latest p ON p.station_id = s.station_id
+        CROSS JOIN LATERAL (VALUES
+          ('LOW_GENERATION', 'low_generation', 'Solar generation', COALESCE(e.generation_kwh, 0), s.generation_threshold_kwh),
+          ('LOW_CHARGE', 'low_charge', 'Battery charge', COALESCE(e.charge_kwh, 0), s.charge_threshold_kwh),
+          ('LOW_DISCHARGE', 'low_discharge', 'Battery discharge', COALESCE(e.discharge_kwh, 0), s.discharge_threshold_kwh)
+        ) AS v(category, alarm_type, label, value_kwh, threshold_kwh)
+        WHERE s.enabled = TRUE
+          AND (s.email_enabled = TRUE OR s.in_app_enabled = TRUE)
+          AND s.alarm_types @> jsonb_build_array(v.alarm_type)
+          AND v.threshold_kwh IS NOT NULL
+          AND v.value_kwh < v.threshold_kwh
+      )
+      INSERT INTO noc_incidents
+        (station_id, station_name, severity, category, title, description, status, created_at, updated_at)
+      SELECT c.station_id, c.station_name, 'P2', c.category,
+        c.label || ' Below Threshold',
+        format('%s was %s kWh, below the configured threshold of %s kWh for %s.',
+          c.label, to_char(c.value_kwh, 'FM999999990.0'),
+          to_char(c.threshold_kwh, 'FM999999990.0'), $1::text),
+        'OPEN', NOW(), NOW()
+      FROM checks c
+      WHERE NOT EXISTS (
+        SELECT 1 FROM noc_incidents i
+        WHERE i.station_id = c.station_id AND i.category = c.category
+          AND i.created_at >= $1::date
+          AND i.created_at < ($1::date + INTERVAL '1 day')
+      )
     `, [dateKey]);
-    const energyByPlant = new Map(energyRes.rows.map((row) => [String(row.station_id), row]));
-    const plantsRes = await pool.query(`SELECT station_id, station_name FROM solis_telemetry_latest WHERE station_id = ANY($1::text[])`, [settingsRes.rows.map((row) => String(row.station_id))]);
-
-    for (const setting of settingsRes.rows) {
-      const energy = energyByPlant.get(String(setting.station_id)) || { generation_kwh: 0, charge_kwh: 0, discharge_kwh: 0 };
-      const checks = [
-        { type: "low_generation", value: Number(energy.generation_kwh) || 0, threshold: Number(setting.generation_threshold_kwh), label: "Solar generation", unit: "kWh", category: "LOW_GENERATION" },
-        { type: "low_charge", value: Number(energy.charge_kwh) || 0, threshold: Number(setting.charge_threshold_kwh), label: "Battery charge", unit: "kWh", category: "LOW_CHARGE" },
-        { type: "low_discharge", value: Number(energy.discharge_kwh) || 0, threshold: Number(setting.discharge_threshold_kwh), label: "Battery discharge", unit: "kWh", category: "LOW_DISCHARGE" },
-      ];
-      const plant = plantsRes.rows.find((row) => String(row.station_id) === String(setting.station_id));
-      for (const check of checks) {
-        if (!Array.isArray(setting.alarm_types) || !setting.alarm_types.includes(check.type) || !Number.isFinite(check.threshold) || check.value >= check.threshold || (!setting.email_enabled && !setting.in_app_enabled)) continue;
-        const title = `${check.label} Below Threshold`;
-        const existing = await pool.query(`SELECT 1 FROM noc_incidents WHERE station_id = $1 AND category = $2 AND created_at >= $3::date AND created_at < ($3::date + INTERVAL '1 day') LIMIT 1`, [setting.station_id, check.category, dateKey]);
-        if (existing.rowCount) continue;
-        await pool.query(`INSERT INTO noc_incidents (station_id, station_name, severity, category, title, description, status, created_at, updated_at) VALUES ($1, $2, 'P2', $3, $4, $5, 'OPEN', NOW(), NOW())`, [setting.station_id, plant?.station_name || setting.station_id, check.category, title, `${check.label} was ${check.value.toFixed(1)} ${check.unit}, below the configured threshold of ${check.threshold.toFixed(1)} ${check.unit} for ${dateKey}.`]);
-      }
-    }
   } catch (error) {
     // Settings may not exist yet on a fresh deployment; the normal digest must still work.
     console.error("Configured generation alarm evaluation skipped:", error);
