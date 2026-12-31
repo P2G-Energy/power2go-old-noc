@@ -53,11 +53,9 @@ export async function GET(request: NextRequest) {
   const scope = `station_id = $1 AND ${serialColumn} = $2`;
   const timeGroup = period === "day"
     ? "to_char(date_trunc('hour', local_time) + (extract(minute FROM local_time)::int / 5) * interval '5 minutes', 'HH24:MI')"
-    : period === "month"
-      ? "to_char(date_trunc('hour', local_time), 'DD HH24:00')"
-      : period === "lifetime"
-        ? "to_char(date_trunc('month', local_time), 'YYYY-MM')"
-        : "to_char(date_trunc('day', local_time), 'YYYY-MM-DD')";
+    : period === "month" ? "to_char(date_trunc('day', local_time), 'DD')"
+      : period === "custom" ? "to_char(date_trunc('day', local_time), 'YYYY-MM-DD')"
+        : "to_char(date_trunc('month', local_time), 'YYYY-MM')";
   const rangeStartSql = period === "day" ? "$3::date::timestamp AT TIME ZONE 'Asia/Karachi'"
     : period === "month" ? "date_trunc('month', $3::date)::timestamp AT TIME ZONE 'Asia/Karachi'"
       : period === "year" ? "date_trunc('year', $3::date)::timestamp AT TIME ZONE 'Asia/Karachi'"
@@ -67,18 +65,32 @@ export async function GET(request: NextRequest) {
       : period === "year" ? "(date_trunc('year', $3::date) + interval '1 year')::timestamp AT TIME ZONE 'Asia/Karachi'"
         : period === "custom" ? "($5::date + 1)::timestamp AT TIME ZONE 'Asia/Karachi'" : "($3::date + 1)::timestamp AT TIME ZONE 'Asia/Karachi'";
   const historyParams = period === "custom" ? [station, serial, date, rangeStart, rangeEnd] : [station, serial, date];
+  const dailyEnergyFields = new Set(kind === "inverter" ? ["solar_yield_today_kwh", "battery_charge_today_kwh", "battery_discharge_today_kwh"] : []);
+  const cumulativeFields = new Set(kind === "inverter" ? [...dailyEnergyFields, "solar_yield_total_mwh"] : []);
+  const readingsCte = `WITH readings AS (
+    SELECT recorded_at AT TIME ZONE 'Asia/Karachi' AS local_time, ${historyFields.join(", ")}
+    FROM ${table} WHERE ${scope}
+    AND ${rangeStartSql ? `recorded_at >= (${rangeStartSql}) AND ` : ""}recorded_at < (${rangeEndSql})
+  )`;
+  const historySql = period === "year" || period === "lifetime"
+    ? `${readingsCte}, daily AS (
+        SELECT date_trunc('day', local_time) AS bucket,
+          ${historyFields.map(field => `${cumulativeFields.has(field) ? "MAX" : "AVG"}(${field})::float AS ${field}`).join(", ")}
+        FROM readings GROUP BY 1
+      )
+      SELECT to_char(date_trunc('month', bucket), 'YYYY-MM') AS time,
+        ${historyFields.map(field => `${dailyEnergyFields.has(field) ? "SUM" : cumulativeFields.has(field) ? "MAX" : "AVG"}(${field})::float AS ${field}`).join(", ")}
+      FROM daily GROUP BY 1 ORDER BY 1`
+    : `${readingsCte}
+      SELECT ${timeGroup} AS time,
+        ${historyFields.map(field => `${cumulativeFields.has(field) ? "MAX" : "AVG"}(${field})::float AS ${field}`).join(", ")}
+      FROM readings GROUP BY 1 ORDER BY 1`;
   try {
     const [latest, history] = await Promise.all([
       pool.query(`SELECT recorded_at, ${[...specs, ...fields].join(", ")}
         FROM ${table} WHERE ${scope}
         ORDER BY recorded_at DESC LIMIT 1`, [station, serial]),
-      pool.query(`SELECT ${timeGroup} AS time,
-          ${historyFields.map(field => `avg(${field})::float AS ${field}`).join(", ")}
-        FROM (
-          SELECT recorded_at AT TIME ZONE 'Asia/Karachi' AS local_time, ${historyFields.join(", ")}
-          FROM ${table} WHERE ${scope}
-          AND ${rangeStartSql ? `recorded_at >= (${rangeStartSql}) AND ` : ""}recorded_at < (${rangeEndSql})
-        ) readings GROUP BY 1 ORDER BY 1`, historyParams),
+      pool.query(historySql, historyParams),
     ]);
     const latestValues = latest.rows[0] ? { ...latest.rows[0] } : null;
     if (kind === "battery" && latestValues?.recorded_at) {
@@ -105,7 +117,7 @@ export async function GET(request: NextRequest) {
       Object.assign(latestValues, plant.rows[0] ?? {});
     }
     const byTime = new Map<string, Record<string, unknown>>(history.rows.map(row => [row.time, row]));
-    if (kind === "inverter") {
+    if (kind === "inverter" && period === "day") {
       const archived = await pool.query(`
         SELECT to_char(date_trunc('hour', time_str::time) +
           (extract(minute FROM time_str::time)::int / 5) * interval '5 minutes', 'HH24:MI') AS time,
@@ -129,8 +141,9 @@ export async function GET(request: NextRequest) {
     }
     let batteryLevel = null;
     let dataloggerSn = null;
+    let batteryEnergyHistory: Record<string, number | string | null>[] = [];
     if (kind === "battery") {
-      const [levels, plant] = await Promise.all([pool.query(`
+      const [levels, plant, energyHistory] = await Promise.all([pool.query(`
         SELECT
           SUM(battery_charge_kwh) FILTER (WHERE energy_date = $2::date)::float AS "chargeDay",
           SUM(battery_discharge_kwh) FILTER (WHERE energy_date = $2::date)::float AS "dischargeDay",
@@ -140,12 +153,22 @@ export async function GET(request: NextRequest) {
           SUM(battery_discharge_kwh) FILTER (WHERE date_trunc('year', energy_date) = date_trunc('year', $2::date))::float AS "dischargeYear"
         FROM solis_daily_energy WHERE station_id = $1
           AND energy_date >= date_trunc('year', $2::date)::date AND energy_date <= $2::date
-      `, [station, date]), pool.query(`SELECT datalogger_sn FROM solis_telemetry_latest WHERE station_id = $1 LIMIT 1`, [station])]);
+      `, [station, date]), pool.query(`SELECT datalogger_sn FROM solis_telemetry_latest WHERE station_id = $1 LIMIT 1`, [station]),
+        pool.query(`SELECT ${period === "day" ? "'00:00'" : period === "month" ? "to_char(energy_date, 'DD')" : period === "custom" ? "to_char(energy_date, 'YYYY-MM-DD')" : "to_char(date_trunc('month', energy_date), 'YYYY-MM')"} AS time,
+            SUM(battery_charge_kwh)::float AS battery_charge_kwh,
+            SUM(battery_discharge_kwh)::float AS battery_discharge_kwh
+          FROM solis_daily_energy WHERE station_id = $1 AND ${period === "day" ? "energy_date = $2::date" : period === "month" ? "energy_date >= date_trunc('month', $2::date)::date AND energy_date < (date_trunc('month', $2::date) + interval '1 month')::date" : period === "year" ? "energy_date >= date_trunc('year', $2::date)::date AND energy_date < (date_trunc('year', $2::date) + interval '1 year')::date" : period === "lifetime" ? "energy_date <= $2::date" : "energy_date BETWEEN $3::date AND $4::date"}
+          GROUP BY 1 ORDER BY 1`, period === "custom" ? [station, date, rangeStart, rangeEnd] : [station, date])]);
       batteryLevel = levels.rows[0] ?? null;
       dataloggerSn = plant.rows[0]?.datalogger_sn ?? null;
+      batteryEnergyHistory = energyHistory.rows;
+    }
+    for (const energy of batteryEnergyHistory) {
+      const key = String(energy.time);
+      byTime.set(key, { ...(byTime.get(key) ?? { time: key }), ...energy });
     }
     return NextResponse.json(
-      { success: true, latest: latestValues, history: [...byTime.values()], batteryLevel, dataloggerSn },
+      { success: true, latest: latestValues, history: [...byTime.values()].sort((a, b) => String(a.time).localeCompare(String(b.time))), batteryLevel, dataloggerSn },
       { headers: { "Cache-Control": "private, max-age=30, stale-while-revalidate=120" } }
     );
   } catch (error) {

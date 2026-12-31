@@ -31,6 +31,10 @@ const readings = {
     ...["a", "b", "c"].flatMap((phase, i) => [[`phase_${phase}_voltage`, `L${i+1} voltage`, "V"], [`phase_${phase}_current`, `L${i+1} current`, "A"]]),
   ],
 };
+const batteryEnergyReadings = [
+  ["battery_charge_kwh", "Plant daily charge", "kWh"],
+  ["battery_discharge_kwh", "Plant daily discharge", "kWh"],
+];
 
 type DevicePayload = {
   latest: Record<string, string | number | null> | null;
@@ -46,6 +50,7 @@ export default function SolisRecordedDeviceDetails({
   stationId: string; plantName: string; plantId: string; serial: string;
   kind: "battery" | "inverter"; image: string; onBack: () => void;
 }) {
+  const surfaceClass = "rounded-2xl border border-slate-200/80 bg-white shadow-[0_8px_28px_rgba(15,23,42,0.05)]";
   const [date, setDate] = useState(today);
   const [rangeMode, setRangeMode] = useState<"Day" | "Month" | "Year" | "Lifetime" | "User-defined">("Day");
   const [rangeStart, setRangeStart] = useState(today);
@@ -58,7 +63,8 @@ export default function SolisRecordedDeviceDetails({
   const plot = useRef<HTMLDivElement>(null);
   const chart = useRef<echarts.ECharts | null>(null);
   const data = result?.date === date ? result.data : undefined;
-  const chartMetrics = selectedParameters.map(key => readings[kind].find(([field]) => field === key)).filter((item): item is (typeof readings.battery)[number] => !!item);
+  const chartOptions = kind === "battery" ? [...batteryEnergyReadings, ...readings.battery] : readings.inverter;
+  const chartMetrics = selectedParameters.map(key => chartOptions.find(([field]) => field === key)).filter((item): item is (typeof readings.battery)[number] => !!item);
   const title = kind === "battery" ? "Battery" : "Inverter";
   const latestTime = data?.latest?.recorded_at ? String(data.latest.recorded_at) : null;
   const isOnline = latestTime !== null && Date.now() - Date.parse(latestTime) <= 45 * 60_000;
@@ -93,7 +99,7 @@ export default function SolisRecordedDeviceDetails({
     const instance = echarts.init(plot.current);
     const times = [...new Set(data.history.map(row => String(row.time)))];
     const unitGroups = [...new Set(chartMetrics.map(([, , unit]) => unit || "value"))];
-    const colors = ["#059669", "#f59e0b", "#0284c7", "#8b5cf6", "#e11d48", "#0f766e", "#64748b"];
+    const colors = ["#eab308", "#3b82f6", "#8b5cf6", "#10b981", "#0284c7", "#e11d48", "#0f766e", "#64748b"];
     const leftAxes = Math.ceil(unitGroups.length / 2);
     const rightAxes = Math.floor(unitGroups.length / 2);
     instance.setOption({
@@ -124,16 +130,17 @@ export default function SolisRecordedDeviceDetails({
       })),
       series: chartMetrics.map(([key, label, unit], index) => {
         const values = new Map(data.history.map(row => [String(row.time), row[key]]));
-        return { name: key, type: "line", yAxisIndex: unitGroups.indexOf(unit || "value"), data: times.map(time => values.get(time) ?? null),
-          showSymbol: values.size === 1, connectNulls: false, smooth: false,
-          lineStyle: { color: colors[index % colors.length], width: 2 }, itemStyle: { color: colors[index % colors.length] } };
+        const type = rangeMode === "Day" ? "line" : "bar";
+        return { name: key, type, yAxisIndex: unitGroups.indexOf(unit || "value"), data: times.map(time => values.get(time) ?? null),
+          showSymbol: type === "line" && values.size === 1, connectNulls: false, smooth: false,
+          barMaxWidth: 22, barGap: "20%", lineStyle: { color: colors[index % colors.length], width: 2 }, itemStyle: { color: colors[index % colors.length], borderRadius: type === "bar" ? [3, 3, 0, 0] : 0 } };
       }),
     });
     chart.current = instance;
     const observer = new ResizeObserver(() => instance.resize());
     observer.observe(plot.current);
     return () => { observer.disconnect(); instance.dispose(); if (chart.current === instance) chart.current = null; };
-  }, [data, chartMetrics, hasChart]);
+  }, [data, chartMetrics, hasChart, rangeMode]);
 
   const zoomRange = useRef({ start: 0, end: 100 });
   const zoomBy = (amount: number) => {
@@ -176,7 +183,7 @@ export default function SolisRecordedDeviceDetails({
       ["inverter_alarm_state", "Alarm information", ""], ["inverter_state", "Inverter state", ""]];
 
   return (
-    <div className="noc-screen space-y-4">
+    <div className="noc-screen min-w-0 space-y-4 text-slate-800">
       <div className="flex flex-wrap items-center gap-3">
         <button type="button" onClick={onBack} className="rounded-lg border bg-white px-3 py-2 text-sm">← Devices</button>
         <span className={`rounded-full border px-2.5 py-1 text-xs font-semibold ${(kind === "battery" ? isOnline : inverterStatus === "Online") ? "border-emerald-200 bg-emerald-50 text-emerald-700" : (kind === "inverter" && inverterStatus === "Alarm") ? "border-amber-200 bg-amber-50 text-amber-700" : "border-slate-200 bg-slate-100 text-slate-500"}`}>{kind === "battery" ? (isOnline ? "Online" : latestTime ? "Offline" : "Status unavailable") : (latestTime ? inverterStatus : "Status unavailable")}</span>
@@ -185,7 +192,7 @@ export default function SolisRecordedDeviceDetails({
           className="ml-auto rounded-lg border bg-white px-3 py-2 text-sm">Refresh</button>
         {kind === "battery" && <p className="w-full pl-0 text-xs text-slate-500 sm:pl-[104px]">Plant ID: {plantId}{latestTime ? `  ·  ${new Date(latestTime).toLocaleString("en-GB", { timeZone: "Asia/Karachi" })} (UTC+05:00)` : ""}</p>}
       </div>
-      <section className={`grid gap-4 rounded-2xl border bg-white p-5 ${kind === "battery" ? "xl:grid-cols-[230px_1fr]" : "sm:grid-cols-[180px_1fr]"}`}>
+      <section className={`${surfaceClass} grid min-w-0 gap-4 p-4 sm:p-5 ${kind === "battery" ? "xl:grid-cols-[230px_1fr]" : "sm:grid-cols-[180px_1fr]"}`}>
         <div className="flex flex-col items-center justify-center rounded-xl bg-slate-50 p-4">
           <div className="relative h-40 w-36"><Image src={image} alt={title} fill className="object-contain" /></div>
           <div className="mt-3 break-all text-center text-xs text-slate-500">SN: {serial}</div>
@@ -198,7 +205,7 @@ export default function SolisRecordedDeviceDetails({
         </dl>
       </section>
       <div className={kind === "battery" ? "grid gap-4 xl:grid-cols-[1.25fr_0.9fr]" : ""}>
-        <section className="rounded-2xl border bg-white p-5">
+        <section className={`${surfaceClass} min-w-0 p-4 sm:p-5`}>
           <h3 className="font-semibold">{kind === "battery" ? "Real-time data" : "Real-time Information"}</h3>
           {latestTime && <p className="mt-1 text-xs text-slate-500">
             {new Date(latestTime).toLocaleString("en-PK", { timeZone: "Asia/Karachi" })} PKT
@@ -233,7 +240,7 @@ export default function SolisRecordedDeviceDetails({
             </div>
           </div>}
         </section>
-        {kind === "battery" && <section className="rounded-2xl border bg-white p-5">
+        {kind === "battery" && <section className={`${surfaceClass} min-w-0 p-4 sm:p-5`}>
           <h3 className="font-semibold">Battery Level</h3>
           <div className="mt-3 overflow-x-auto">
             <table className="w-full min-w-[420px] text-sm">
@@ -247,14 +254,14 @@ export default function SolisRecordedDeviceDetails({
           <p className="mt-2 text-xs text-slate-500">Plant totals from recorded daily energy; these values include all batteries at this plant.</p>
         </section>}
       </div>
-      <section className="rounded-2xl border bg-white p-5">
+      <section className={`${surfaceClass} min-w-0 p-4 sm:p-5`}>
         <div className="flex flex-wrap items-center gap-3">
           <h3 className="font-semibold">{title} Chart</h3>
           {kind === "battery" && <span className="font-mono text-xs text-slate-500">SN: {serial}</span>}
           {rangeMode === "User-defined" ? <div className="flex items-center gap-1.5"><input type="date" aria-label="Range start date" className="rounded-lg border p-2 text-sm" value={rangeStart} max={rangeEnd} onChange={event => { if (event.target.value) setRangeStart(event.target.value); }} /><span className="text-xs text-slate-500">to</span><input type="date" aria-label="Range end date" className="rounded-lg border p-2 text-sm" value={rangeEnd} min={rangeStart} max={today()} onChange={event => { if (event.target.value) { setRangeEnd(event.target.value); setDate(event.target.value); } }} /></div>
             : <input type="date" aria-label="Chart date" className="rounded-lg border p-2 text-sm" value={date} max={today()} onChange={event => { if (event.target.value) { setDate(event.target.value); setRangeEnd(event.target.value); } }} />}
           <div className="flex flex-wrap items-center gap-1 rounded-xl bg-slate-100 p-1">
-            {(["Day", "Month", "Year", "Lifetime", "User-defined"] as const).map(period => <button key={period} type="button" onClick={() => { setRangeMode(period); resetZoom(); }} className={`rounded-lg px-3 py-1.5 text-xs font-medium ${rangeMode === period ? "bg-white text-emerald-700 shadow-sm" : "text-slate-600 hover:text-slate-900"}`}>{period}</button>)}
+            {(["Day", "Month", "Year", "Lifetime", "User-defined"] as const).map(period => <button key={period} type="button" onClick={() => { setRangeMode(period); setSelectedParameters(period === "Day" ? (kind === "battery" ? ["soc_percent", "battery_voltage", "bms_power_kw"] : ["solar_power_kw", "inverter_pac_output_kw", "battery_soc", "battery_power_kw"]) : (kind === "battery" ? ["battery_charge_kwh", "battery_discharge_kwh"] : ["solar_yield_today_kwh", "battery_charge_today_kwh", "battery_discharge_today_kwh"])); resetZoom(); }} className={`rounded-lg px-3 py-1.5 text-xs font-medium ${rangeMode === period ? "bg-white text-emerald-700 shadow-sm" : "text-slate-600 hover:text-slate-900"}`}>{period}</button>)}
           </div>
           <div className="ml-auto flex items-center gap-1.5">
             <button type="button" onClick={() => zoomBy(0.7)} className="rounded-lg border px-2.5 py-2 text-xs text-slate-600 hover:bg-slate-50" aria-label="Zoom in">Zoom in +</button>
@@ -264,9 +271,9 @@ export default function SolisRecordedDeviceDetails({
         </div>
         <div className="mt-4 grid gap-4 lg:grid-cols-[260px_1fr]">
           <aside className="rounded-xl border bg-slate-50/70 p-3">
-            <div className="mb-2 flex items-center justify-between border-b pb-2 text-sm font-semibold"><span>Parameters ({selectedParameters.length})</span><button type="button" onClick={() => setSelectedParameters(readings[kind].map(([key]) => key))} className="text-xs font-medium text-emerald-700">Select all</button></div>
+            <div className="mb-2 flex items-center justify-between border-b pb-2 text-sm font-semibold"><span>Parameters ({selectedParameters.length})</span><button type="button" onClick={() => setSelectedParameters(chartOptions.map(([key]) => key))} className="text-xs font-medium text-emerald-700">Select all</button></div>
             <div className="max-h-[430px] space-y-1 overflow-y-auto">
-              {readings[kind].map(([key, label, unit]) => <label key={key} className="flex cursor-pointer items-center gap-2 rounded-md px-1.5 py-1.5 text-xs hover:bg-white">
+              {chartOptions.map(([key, label, unit]) => <label key={key} className="flex cursor-pointer items-center gap-2 rounded-md px-1.5 py-1.5 text-xs hover:bg-white">
                 <input type="checkbox" checked={selectedParameters.includes(key)} onChange={event => setSelectedParameters(current => event.target.checked ? [...current, key] : current.filter(item => item !== key))} className="accent-emerald-600" />
                 <span className="min-w-0 flex-1">{label}</span><span className="text-slate-400">{unit}</span>
               </label>)}
