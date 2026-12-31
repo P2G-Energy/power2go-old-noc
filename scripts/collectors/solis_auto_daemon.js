@@ -512,7 +512,7 @@ async function runLiveSync() {
 
       const rawGridSell = numOrNull(todayRecord?.gridSellEnergy);
       const mixGridSell = numOrNull(mix.gridSellDayEnergy ?? mix.gridSellEnergy);
-      const todayGridSellKwh = (rawGridSell !== null && rawGridSell > 0) ? rawGridSell : (mixGridSell !== null ? mixGridSell : rawGridSell);
+      const todayGridSellKwh = rawGridSell ?? mixGridSell;
 
       const upsertEnergySql = `
         INSERT INTO solis_daily_energy (

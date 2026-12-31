@@ -537,7 +537,7 @@ async function syncPlant(session: Session, p: (typeof PLANTS)[0], todayDateStr: 
 
   const rawGridSell = numOrNull(todayRecord?.gridSellEnergy);
   const mixGridSell = numOrNull(mix.gridSellDayEnergy ?? mix.gridSellEnergy);
-  const todayGridSellKwh = rawGridSell !== null && rawGridSell > 0 ? rawGridSell : mixGridSell ?? rawGridSell;
+  const todayGridSellKwh = rawGridSell ?? mixGridSell;
 
   await supabase.from("solis_daily_energy").upsert({
     station_id: p.id,
