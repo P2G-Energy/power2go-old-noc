@@ -385,7 +385,7 @@ export async function getPlantPowerCurve(
     }
 
     const res = await pool.query(
-      `SELECT id, station_id, curve_date::text, timestamp_epoch, time_str,
+      `SELECT station_id, curve_date::text, timestamp_epoch, time_str,
               battery_power_kw, battery_state, battery_soc,
               solar_power_kw, grid_power_kw, load_power_kw,
               (to_jsonb(curve)->>'resolution_minutes')::int AS resolution_minutes,
@@ -466,7 +466,7 @@ export async function getPlantPowerCurve(
           ? balancedLoad
           : Math.max(rawOrStored, balancedLoad);
         return {
-          id: Number(r.id),
+          id: Number(r.timestamp_epoch),
           station_id: r.station_id,
           curve_date: r.curve_date,
           timestamp_epoch: Number(r.timestamp_epoch),
