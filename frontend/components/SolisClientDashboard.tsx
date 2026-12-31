@@ -1387,6 +1387,17 @@ export default function SolisClientDashboard({
       const pvVal = integrateCurve(dayCurveData.pvData, labels);
       const loadVal = integrateCurve(dayCurveData.loadData || [], labels, true);
       const gridVal = integrateCurve(dayCurveData.gridData || [], labels, true);
+      const batteryPower = dayCurveData.batteryData || [];
+      const curveCharge = integrateCurve(
+        batteryPower.map(value => value == null ? null : Math.max(0, Number(value))),
+        labels
+      );
+      const curveDischarge = integrateCurve(
+        batteryPower.map(value => value == null ? null : Math.max(0, -Number(value))),
+        labels
+      );
+      const recordedCharge = Number(dayDailyEnergy?.battery_charge_kwh);
+      const recordedDischarge = Number(dayDailyEnergy?.battery_discharge_kwh);
       const backupVal = Math.max(0, loadVal - gridVal);
       return {
         pv: Number(pvVal.toFixed(2)),
@@ -1395,8 +1406,8 @@ export default function SolisClientDashboard({
         consumption: Number(loadVal.toFixed(2)),
         gridLoadConsumption: Number(gridVal.toFixed(2)),
         backupLoad: Number(backupVal.toFixed(2)),
-        charge: 0,
-        discharge: 0,
+        charge: recordedCharge > 0 ? recordedCharge : curveCharge,
+        discharge: recordedDischarge > 0 ? recordedDischarge : curveDischarge,
         export: 0,
       };
     }
