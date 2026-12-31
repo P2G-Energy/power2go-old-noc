@@ -22,7 +22,7 @@ export interface DeviceInverterItem {
   ratedPowerKw: number;
   powerKw: number;
   dailyYieldKwh: number;
-  totalYieldMwh: number;
+  totalYieldMwh: number | null;
   plantName: string;
   plantId: string;
   warrantyExpiry: string;
@@ -588,14 +588,14 @@ export default function SolisDeviceOverviewPage({
       .then((response) => response.json())
       .then((data) => {
         if (!data.success) return;
-        setFleetInverters((data.inverters || []).map((row: any) => ({ status: "Online", name: row.inverter_model || "Inverter", sn: row.inverter_sn, ratedPowerKw: Number(row.installed_capacity_kw) || 0, powerKw: Number(row.solar_power_kw) || 0, dailyYieldKwh: Number(row.solar_yield_today_kwh) || 0, totalYieldMwh: 0, plantName: row.station_name || row.station_id, plantId: row.station_id, warrantyExpiry: "—", updateTime: row.updated_at || "—", commissioningDate: "—" })));
+        setFleetInverters((data.inverters || []).map((row: any) => ({ status: "Offline", name: row.inverter_model || "Inverter", sn: row.inverter_sn, ratedPowerKw: Number(row.installed_capacity_kw) || 0, powerKw: Number(row.solar_power_kw) || 0, dailyYieldKwh: Number(row.solar_yield_today_kwh) || 0, totalYieldMwh: row.solar_yield_total_mwh == null ? null : Number(row.solar_yield_total_mwh), plantName: row.station_name || row.station_id, plantId: row.station_id, warrantyExpiry: "—", updateTime: row.updated_at || "—", commissioningDate: "—" })));
         setFleetBatteries((data.batteries || []).map((row: any) => ({ status: "Online", name: "Battery", sn: row.battery_sn, model: row.battery_type || "Battery", capacityKwh: Number(row.rated_kwh) || 0, socPercent: Number(row.soc_percent) || 0, powerKw: Number(row.bms_power_kw) || 0, voltageV: Number(row.battery_voltage) || 0, temperatureC: Number(row.avg_temp_c) || 0, plantName: row.station_name || row.station_id, plantId: row.station_id, warrantyExpiry: "—" })));
       }).catch(() => undefined);
     return () => controller.abort();
   }, []);
 
   const [deviceTelemetry, setDeviceTelemetry] = useState<{
-    inverters: {sn: string; powerKw: number | null; recordedAt: string | null; model?: string | null; state?: string | null; alarmState?: string | null; dailyYieldKwh?: number | null; ratedPowerKw?: number | string | null}[];
+    inverters: {sn: string; powerKw: number | null; recordedAt: string | null; model?: string | null; state?: string | null; alarmState?: string | null; dailyYieldKwh?: number | null; totalYieldMwh?: number | null; ratedPowerKw?: number | string | null}[];
     batteries: ({sn: string; recordedAt?: string | null} & Partial<Pick<DeviceBatteryItem, "powerKw" | "voltageV" | "temperatureC" | "socPercent">>)[];
   }>({inverters: [], batteries: []});
   const loadDeviceTelemetry = useCallback(async (signal?: AbortSignal) => {
@@ -645,15 +645,16 @@ export default function SolisDeviceOverviewPage({
       const live = deviceTelemetry.inverters.find(row => row.sn === inverter.sn);
       return live ? {
         ...inverter,
-        powerKw: live.powerKw ?? inverter.powerKw,
+        powerKw: live.recordedAt && Date.now() - Date.parse(live.recordedAt) <= 45 * 60_000 ? live.powerKw ?? inverter.powerKw : null,
         name: live.model || inverter.name,
         ratedPowerKw: live.ratedPowerKw != null && live.ratedPowerKw !== "" ? Number(live.ratedPowerKw) : inverter.ratedPowerKw,
-        dailyYieldKwh: live.dailyYieldKwh ?? inverter.dailyYieldKwh,
+        dailyYieldKwh: live.recordedAt && Date.now() - Date.parse(live.recordedAt) <= 45 * 60_000 ? live.dailyYieldKwh ?? inverter.dailyYieldKwh : null,
+        totalYieldMwh: live.totalYieldMwh ?? inverter.totalYieldMwh,
         status: (() => {
           const alarm = String(live.alarmState ?? "").toLowerCase();
           const hasAlarm = ["1", "2", "alarm", "active", "fault", "warning"].includes(alarm);
           if (hasAlarm) return "Alarm" as const;
-          if (live.recordedAt) return "Online" as const;
+          if (live.recordedAt && Date.now() - Date.parse(live.recordedAt) <= 45 * 60_000) return "Online" as const;
           return "Unavailable" as const;
         })(),
         updateTime: live.recordedAt ? new Date(live.recordedAt).toLocaleString("en-GB", {timeZone: "Asia/Karachi"}) : inverter.updateTime,

@@ -17,6 +17,7 @@ export async function GET(request: NextRequest) {
                inverter_model AS "model", inverter_state AS "state",
                inverter_alarm_state AS "alarmState",
                solar_yield_today_kwh::float AS "dailyYieldKwh",
+               solar_yield_total_mwh::float AS "totalYieldMwh",
                installed_capacity_kw AS "ratedPowerKw"
         FROM solis_telemetry
         WHERE inverter_sn = ANY($1::text[])
@@ -25,7 +26,7 @@ export async function GET(request: NextRequest) {
         SELECT * FROM readings
         UNION ALL
         SELECT '1053050256160016', solar_power_kw::float, updated_at,
-               NULL, NULL, NULL, NULL, NULL
+               NULL, NULL, NULL, NULL, NULL, NULL
         FROM solis_telemetry_latest
         WHERE station_id = '1298491919450021639'
           AND '1053050256160016' = ANY($1::text[])
