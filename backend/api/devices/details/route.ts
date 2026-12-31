@@ -8,7 +8,10 @@ const sources = {
     serial: "battery_sn",
     fields: ["soc_percent", "soh_percent", "battery_voltage", "battery_current",
       "bms_power_kw", "avg_temp_c", "charge_current_limit", "discharge_current_limit",
-      "rated_kwh", "min_cell_voltage", "max_cell_voltage", "loop_cycles"],
+      "rated_kwh", "min_cell_voltage", "max_cell_voltage", "min_temp_c", "max_temp_c",
+      "min_cell_location", "max_cell_location", "min_temp_location", "max_temp_location",
+      "loop_cycles", "bms_state", "capacity_ah", "module_count", "string_count",
+      "discharge_cutoff_voltage"],
     specs: ["battery_type", "inverter_sn"],
   },
   inverter: {
@@ -38,7 +41,7 @@ export async function GET(request: NextRequest) {
   const { table, serial: serialColumn, fields, specs } = sources[kind];
   const scope = `station_id = $1 AND ${serialColumn} = $2`;
   try {
-    const [latest, history] = await Promise.all([
+  const [latest, history] = await Promise.all([
       pool.query(`SELECT recorded_at, ${[...specs, ...fields].join(", ")}
         FROM ${table} WHERE ${scope}
         ORDER BY recorded_at DESC LIMIT 1`, [station, serial]),
@@ -75,8 +78,23 @@ export async function GET(request: NextRequest) {
         byTime.set(row.time, { ...row, ...Object.fromEntries(measured) });
       }
     }
+    let batteryLevel = null;
+    if (kind === "battery") {
+      const levels = await pool.query(`
+        SELECT
+          SUM(battery_charge_kwh) FILTER (WHERE energy_date = $2::date)::float AS "chargeDay",
+          SUM(battery_discharge_kwh) FILTER (WHERE energy_date = $2::date)::float AS "dischargeDay",
+          SUM(battery_charge_kwh) FILTER (WHERE date_trunc('month', energy_date) = date_trunc('month', $2::date))::float AS "chargeMonth",
+          SUM(battery_discharge_kwh) FILTER (WHERE date_trunc('month', energy_date) = date_trunc('month', $2::date))::float AS "dischargeMonth",
+          SUM(battery_charge_kwh) FILTER (WHERE date_trunc('year', energy_date) = date_trunc('year', $2::date))::float AS "chargeYear",
+          SUM(battery_discharge_kwh) FILTER (WHERE date_trunc('year', energy_date) = date_trunc('year', $2::date))::float AS "dischargeYear"
+        FROM solis_daily_energy WHERE station_id = $1
+          AND energy_date >= date_trunc('year', $2::date)::date AND energy_date <= $2::date
+      `, [station, date]);
+      batteryLevel = levels.rows[0] ?? null;
+    }
     return NextResponse.json(
-      { success: true, latest: latest.rows[0] ?? null, history: [...byTime.values()] },
+      { success: true, latest: latest.rows[0] ?? null, history: [...byTime.values()], batteryLevel },
       { headers: { "Cache-Control": "private, max-age=30, stale-while-revalidate=120" } }
     );
   } catch (error) {
