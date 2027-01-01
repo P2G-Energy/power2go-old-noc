@@ -149,7 +149,7 @@ export async function GET(req: NextRequest) {
       SELECT DISTINCT ON (s.battery_sn) s.battery_sn, s.recorded_at,
         b.soc_percent, b.soh_percent, s.min_cell_voltage, s.max_cell_voltage,
         s.cell_voltage_delta_mv, s.min_temp_c, s.avg_temp_c, s.max_temp_c
-      FROM solis_bms_cell_temperature_10m s
+      FROM solis_bms_cell_temperature_10m_read s
       LEFT JOIN LATERAL (
         SELECT soc_percent, soh_percent
         FROM solis_bms_telemetry b0
@@ -514,7 +514,7 @@ export async function GET(req: NextRequest) {
       SELECT DISTINCT ON (s.battery_sn) s.battery_sn, s.recorded_at,
         b.soc_percent, b.soh_percent, s.min_cell_voltage, s.max_cell_voltage,
         s.cell_voltage_delta_mv, s.min_temp_c, s.max_temp_c
-      FROM solis_bms_cell_temperature_10m s
+      FROM solis_bms_cell_temperature_10m_read s
       LEFT JOIN LATERAL (
         SELECT soc_percent, soh_percent
         FROM solis_bms_telemetry b0

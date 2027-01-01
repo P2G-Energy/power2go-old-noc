@@ -467,7 +467,7 @@ export async function GET(request: NextRequest) {
       const input = cell ? `
         SELECT recorded_at AT TIME ZONE 'Asia/Karachi' AS local_time, inverter_sn, battery_sn,
                min_temp_c AS low, NULL::numeric AS typical, max_temp_c AS high, min_temp_location, max_temp_location
-        FROM solis_bms_cell_temperature_10m
+        FROM solis_bms_cell_temperature_10m_read
         WHERE recorded_at >= ($1::date::timestamp AT TIME ZONE 'Asia/Karachi')
           AND recorded_at < (($2::date + 1)::timestamp AT TIME ZONE 'Asia/Karachi')
           AND ($4::text IS NULL OR battery_sn = $4)
@@ -532,7 +532,7 @@ export async function GET(request: NextRequest) {
           AVG(avg_temp_c)::float  AS avg_temp_c,
           MAX(max_temp_c)::float  AS max_temp_c,
           COUNT(*)                AS sample_count
-        FROM solis_bms_cell_temperature_10m
+        FROM solis_bms_cell_temperature_10m_read
         ${whereClause}
         GROUP BY bucket, inverter_sn
         ORDER BY bucket ASC, inverter_sn ASC
@@ -546,7 +546,7 @@ export async function GET(request: NextRequest) {
           AVG(avg_temp_c)::float  AS avg_temp_c,
           MAX(max_temp_c)::float  AS max_temp_c,
           COUNT(*)                AS sample_count
-        FROM solis_bms_cell_temperature_10m
+        FROM solis_bms_cell_temperature_10m_read
         ${whereClause}
         GROUP BY bucket, inverter_sn
         ORDER BY bucket ASC, inverter_sn ASC
@@ -562,7 +562,7 @@ export async function GET(request: NextRequest) {
           max_temp_c::float       AS max_temp_c,
           min_temp_location,
           max_temp_location
-        FROM solis_bms_cell_temperature_10m
+        FROM solis_bms_cell_temperature_10m_read
         ${whereClause}
         ORDER BY recorded_at ASC, inverter_sn ASC
         LIMIT 2000
@@ -581,7 +581,7 @@ export async function GET(request: NextRequest) {
         MIN(min_temp_c)::float          AS overall_min,
         AVG(avg_temp_c)::float          AS overall_avg,
         MAX(max_temp_c)::float          AS overall_max
-      FROM solis_bms_cell_temperature_10m
+      FROM solis_bms_cell_temperature_10m_read
       ${whereClause}
       GROUP BY inverter_sn`,
       params

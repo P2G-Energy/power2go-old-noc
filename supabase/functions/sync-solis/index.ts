@@ -262,6 +262,7 @@ type WriteMetrics = Record<string, WriteMetric>;
 type HistoryBuffer = {
   inverter_day_curve: Record<string, unknown>[];
   battery_power_curve: Record<string, unknown>[];
+  bms_cell_temperature_10m: Record<string, unknown>[];
 };
 
 function recordWrite(
@@ -480,8 +481,19 @@ async function syncBms(session: Session, plant: (typeof PLANTS)[0], date: string
             recorded_at: bucket,
             ...thermal,
           };
-          await supabase.from("solis_bms_cell_temperature_10m").upsert(row, { onConflict: "battery_sn,recorded_at" }).throwOnError();
-          recordWrite(metrics, "solis_bms_cell_temperature_10m", "upsert", 1, row);
+          const { data: existingCell } = await supabase
+            .from("solis_bms_cell_temperature_10m_read")
+            .select("battery_sn")
+            .eq("battery_sn", row.battery_sn)
+            .eq("recorded_at", bucket)
+            .limit(1)
+            .throwOnError();
+          if (existingCell?.length) {
+            await supabase.from("solis_bms_cell_temperature_10m").upsert(row, { onConflict: "battery_sn,recorded_at" }).throwOnError();
+            recordWrite(metrics, "solis_bms_cell_temperature_10m", "upsert", 1, row);
+          } else {
+            history.bms_cell_temperature_10m.push(row);
+          }
         }
         packs++;
       }
@@ -748,7 +760,11 @@ serve(async (req: Request) => {
   }
   const startedAt = new Date().toISOString();
   const writeMetrics: WriteMetrics = {};
-  const history: HistoryBuffer = { inverter_day_curve: [], battery_power_curve: [] };
+  const history: HistoryBuffer = {
+    inverter_day_curve: [],
+    battery_power_curve: [],
+    bms_cell_temperature_10m: [],
+  };
   try {
     const todayDateStr = getPktDateStr();
     const monthStr = getPktMonthStr();
@@ -789,7 +805,7 @@ serve(async (req: Request) => {
       return accountResults;
     }))).flat();
 
-    const historyRows = history.inverter_day_curve.length + history.battery_power_curve.length;
+    const historyRows = history.inverter_day_curve.length + history.battery_power_curve.length + history.bms_cell_temperature_10m.length;
     if (historyRows > 0) {
       const payload = Object.fromEntries(
         Object.entries(history).filter(([, rows]) => rows.length > 0),
@@ -797,8 +813,14 @@ serve(async (req: Request) => {
       const archiveRow = {
         chunk_date: todayDateStr,
         record_count: historyRows,
-        station_ids: [...new Set(history.battery_power_curve.map((row) => String(row.station_id)))],
-        inverter_sns: [...new Set(history.inverter_day_curve.map((row) => String(row.inverter_sn)))],
+        station_ids: [...new Set([
+          ...history.battery_power_curve.map((row) => String(row.station_id)),
+          ...history.bms_cell_temperature_10m.map((row) => String(row.station_id)),
+        ])],
+        inverter_sns: [...new Set([
+          ...history.inverter_day_curve.map((row) => String(row.inverter_sn)),
+          ...history.bms_cell_temperature_10m.map((row) => String(row.inverter_sn)),
+        ])],
         payload,
       };
       await supabase.from("solis_history_chunks").insert(archiveRow).throwOnError();

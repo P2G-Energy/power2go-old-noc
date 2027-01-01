@@ -98,7 +98,7 @@ export async function GET(request: NextRequest) {
         SELECT min_cell_voltage, max_cell_voltage, cell_voltage_delta_mv,
                min_cell_location, max_cell_location, min_temp_c, max_temp_c,
                min_temp_location, max_temp_location
-        FROM solis_bms_cell_temperature_10m
+        FROM solis_bms_cell_temperature_10m_read
         WHERE station_id = $1 AND battery_sn = $2 AND recorded_at <= $3
         ORDER BY recorded_at DESC LIMIT 1
       `, [station, serial, latestValues.recorded_at]);
