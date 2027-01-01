@@ -41,6 +41,7 @@ export interface DeviceBatteryItem {
   minCellTempC: number | null;
   plantName: string;
   plantId: string;
+  recordedAt?: string | null;
 }
 
 interface SolisDeviceOverviewPageProps {
@@ -158,6 +159,7 @@ export default function SolisDeviceOverviewPage({
         maxCellTempC: finiteNumber(row.max_temp_c), minCellTempC: finiteNumber(row.min_temp_c),
         plantName: row.station_name || row.station_id || "—",
         plantId: String(row.station_id || ""),
+        recordedAt: row.recorded_at || null,
       })));
       if (gridResponse.ok) {
         const gridData = await gridResponse.json();
@@ -201,7 +203,7 @@ export default function SolisDeviceOverviewPage({
 
   const batteries = useMemo(() => batteryCatalog.map(battery => {
     const live = deviceTelemetry.batteries.find(row => row.sn === battery.sn);
-    const fresh = isFreshReading(live?.recordedAt);
+    const fresh = isFreshReading(live?.recordedAt || battery.recordedAt);
     return {
       ...battery,
       status: fresh ? "Online" as const : "Offline" as const,
@@ -241,7 +243,7 @@ export default function SolisDeviceOverviewPage({
 
   const inverterRows = useMemo(() => inverterCatalog.map((inverter) => {
     const live = deviceTelemetry.inverters.find((row) => row.sn === inverter.sn);
-    const fresh = isFreshReading(live?.recordedAt);
+    const fresh = isFreshReading(live?.recordedAt || inverter.updateTime);
     const state = String(live?.state ?? "").trim().toLowerCase();
     // Solis detail state: 1 = online, 2 = offline, 3 = alarm.
     const status: DeviceInverterItem["status"] = !fresh
@@ -259,7 +261,9 @@ export default function SolisDeviceOverviewPage({
       dailyYieldKwh: fresh ? live?.dailyYieldKwh ?? inverter.dailyYieldKwh : null,
       totalYieldMwh: live?.totalYieldMwh ?? inverter.totalYieldMwh,
       status,
-      updateTime: live?.recordedAt ? new Date(live.recordedAt).toLocaleString("en-GB", { timeZone: "Asia/Karachi" }) : inverter.updateTime,
+      updateTime: live?.recordedAt
+        ? new Date(live.recordedAt).toLocaleString("en-GB", { timeZone: "Asia/Karachi" })
+        : inverter.updateTime,
     };
   }), [inverterCatalog, deviceTelemetry.inverters]);
 
