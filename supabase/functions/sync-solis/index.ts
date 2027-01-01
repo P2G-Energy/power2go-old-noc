@@ -248,6 +248,62 @@ const bmsFields = {
   acv_absorption_v: "batteryAcvSet",
 };
 
+type WriteOperation = "insert" | "update" | "upsert";
+type WriteMetric = {
+  operations: number;
+  rows: number;
+  insertRows: number;
+  updateRows: number;
+  upsertRows: number;
+  jsonPayloadBytes: number;
+};
+type WriteMetrics = Record<string, WriteMetric>;
+
+function recordWrite(
+  metrics: WriteMetrics,
+  table: string,
+  operation: WriteOperation,
+  rowCount: number,
+  requestBody: unknown,
+) {
+  const metric = metrics[table] ??= {
+    operations: 0,
+    rows: 0,
+    insertRows: 0,
+    updateRows: 0,
+    upsertRows: 0,
+    jsonPayloadBytes: 0,
+  };
+  metric.operations++;
+  metric.rows += rowCount;
+  if (operation === "insert") metric.insertRows += rowCount;
+  if (operation === "update") metric.updateRows += rowCount;
+  if (operation === "upsert") metric.upsertRows += rowCount;
+  metric.jsonPayloadBytes += new TextEncoder().encode(JSON.stringify(requestBody)).byteLength;
+}
+
+function summarizeWrites(metrics: WriteMetrics) {
+  const tables = Object.entries(metrics).sort(([a], [b]) => a.localeCompare(b));
+  return {
+    tables: Object.fromEntries(tables),
+    totals: tables.reduce((total, [, metric]) => ({
+      operations: total.operations + metric.operations,
+      rows: total.rows + metric.rows,
+      insertRows: total.insertRows + metric.insertRows,
+      updateRows: total.updateRows + metric.updateRows,
+      upsertRows: total.upsertRows + metric.upsertRows,
+      jsonPayloadBytes: total.jsonPayloadBytes + metric.jsonPayloadBytes,
+    }), {
+      operations: 0,
+      rows: 0,
+      insertRows: 0,
+      updateRows: 0,
+      upsertRows: 0,
+      jsonPayloadBytes: 0,
+    }),
+  };
+}
+
 const inverterIds: Record<string, string> = {
   "1053050258180112": "1308675217950425926",
   "1053050258180057": "1308675217950425937",
@@ -261,7 +317,7 @@ const inverterIds: Record<string, string> = {
   "1053050256160016": "1308675217950224152"
 };
 
-async function saveInverterSnapshot(plant: (typeof PLANTS)[0], sn: string, at: string, d: Record<string, unknown>) {
+async function saveInverterSnapshot(plant: (typeof PLANTS)[0], sn: string, at: string, d: Record<string, unknown>, metrics: WriteMetrics) {
   const strings = Object.fromEntries([1, 2, 3, 4].flatMap(i => [
     [`pv${i}_voltage`, numOrNull(d[`uPv${i}`])],
     [`pv${i}_current`, numOrNull(d[`iPv${i}`])],
@@ -290,10 +346,16 @@ async function saveInverterSnapshot(plant: (typeof PLANTS)[0], sn: string, at: s
 
   }).filter(([, value]) => value != null && value !== ""));
   const { data } = await supabase.from("solis_telemetry").update(values).match(identity).select("id").throwOnError();
-  if (!data?.length) await supabase.from("solis_telemetry").insert({ ...identity, ...values }).throwOnError();
+  if (data?.length) {
+    recordWrite(metrics, "solis_telemetry", "update", data.length, values);
+  } else {
+    const row = { ...identity, ...values };
+    await supabase.from("solis_telemetry").insert(row).throwOnError();
+    recordWrite(metrics, "solis_telemetry", "insert", 1, row);
+  }
 }
 
-async function saveInverterCurve(session: Session, sn: string, date: string, shouldWriteHistory: boolean) {
+async function saveInverterCurve(session: Session, sn: string, date: string, shouldWriteHistory: boolean, metrics: WriteMetrics) {
   const result = await postRequest(session, "/api/chart/inverter/day", {
     id: inverterIds[sn], sn, time: date, timeZone: 5,
   });
@@ -330,12 +392,14 @@ async function saveInverterCurve(session: Session, sn: string, date: string, sho
   const existingTimes = new Set((existingRows ?? []).map((r) => r.time_str));
   const newRows = rows.filter((row) => !existingTimes.has(row.time_str));
   for (let i = 0; i < newRows.length; i += 100) {
-    await supabase.from("solis_inverter_day_curve").insert(newRows.slice(i, i + 100)).throwOnError();
+    const batch = newRows.slice(i, i + 100);
+    await supabase.from("solis_inverter_day_curve").insert(batch).throwOnError();
+    recordWrite(metrics, "solis_inverter_day_curve", "insert", batch.length, batch);
   }
   return newRows.length;
 }
 
-async function syncBms(session: Session, plant: (typeof PLANTS)[0], date: string, shouldWriteHistory: boolean) {
+async function syncBms(session: Session, plant: (typeof PLANTS)[0], date: string, shouldWriteHistory: boolean, metrics: WriteMetrics) {
   const stationId = plant.id;
   let packs = 0;
   let errors = 0;
@@ -344,7 +408,7 @@ async function syncBms(session: Session, plant: (typeof PLANTS)[0], date: string
   let inverterErrors = 0;
   for (const sn of inverterSerials[stationId] ?? []) {
     try {
-      inverterPoints += await saveInverterCurve(session, sn, date, shouldWriteHistory);
+      inverterPoints += await saveInverterCurve(session, sn, date, shouldWriteHistory, metrics);
     } catch {
       inverterErrors++;
     }
@@ -359,7 +423,7 @@ async function syncBms(session: Session, plant: (typeof PLANTS)[0], date: string
       const recordedAt = new Date(timestamp < 1e12 ? timestamp * 1000 : timestamp).toISOString();
       if (shouldWriteHistory) {
         try {
-          await saveInverterSnapshot(plant, sn, recordedAt, detail);
+          await saveInverterSnapshot(plant, sn, recordedAt, detail, metrics);
           inverterSnapshots++;
         } catch (error) {
           inverterErrors++;
@@ -398,17 +462,25 @@ async function syncBms(session: Session, plant: (typeof PLANTS)[0], date: string
         if (shouldWriteHistory) {
           const { data } = await supabase.from("solis_bms_telemetry").update(values)
             .match(identity).select("id").throwOnError();
-          if (!data?.length) await supabase.from("solis_bms_telemetry").insert({ ...identity, ...values }).throwOnError();
+          if (data?.length) {
+            recordWrite(metrics, "solis_bms_telemetry", "update", data.length, values);
+          } else {
+            const row = { ...identity, ...values };
+            await supabase.from("solis_bms_telemetry").insert(row).throwOnError();
+            recordWrite(metrics, "solis_bms_telemetry", "insert", 1, row);
+          }
 
           const bucketMs = Math.floor(Date.parse(recordedAt) / 600000) * 600000;
           const bucket = new Date(bucketMs).toISOString();
-          await supabase.from("solis_bms_cell_temperature_10m").upsert({
+          const row = {
             station_id: stationId,
             inverter_sn: sn,
             battery_sn: battery.batterySn,
             recorded_at: bucket,
             ...thermal,
-          }, { onConflict: "battery_sn,recorded_at" }).throwOnError();
+          };
+          await supabase.from("solis_bms_cell_temperature_10m").upsert(row, { onConflict: "battery_sn,recorded_at" }).throwOnError();
+          recordWrite(metrics, "solis_bms_cell_temperature_10m", "upsert", 1, row);
         }
         packs++;
       }
@@ -420,7 +492,7 @@ async function syncBms(session: Session, plant: (typeof PLANTS)[0], date: string
   return { packs, errors, inverterSnapshots, inverterPoints, inverterErrors };
 }
 
-async function syncPlant(session: Session, p: (typeof PLANTS)[0], todayDateStr: string, monthStr: string) {
+async function syncPlant(session: Session, p: (typeof PLANTS)[0], todayDateStr: string, monthStr: string, metrics: WriteMetrics) {
   const shouldWriteHistory = true;
   // 1. Live detailMix
   const fetchStation = () => postRequest(session, "/api/station/detailMix", {
@@ -504,7 +576,9 @@ async function syncPlant(session: Session, p: (typeof PLANTS)[0], todayDateStr: 
     const newCurveRows = curveRows.filter((row) => !existingTimes.has(row.time_str));
     const chunkSize = 100;
     for (let i = 0; i < newCurveRows.length; i += chunkSize) {
-      await supabase.from("solis_battery_power_curve").insert(newCurveRows.slice(i, i + chunkSize)).throwOnError();
+      const batch = newCurveRows.slice(i, i + chunkSize);
+      await supabase.from("solis_battery_power_curve").insert(batch).throwOnError();
+      recordWrite(metrics, "solis_battery_power_curve", "insert", batch.length, batch);
     }
     }
   }
@@ -536,7 +610,7 @@ async function syncPlant(session: Session, p: (typeof PLANTS)[0], todayDateStr: 
     ? latestCurvePoint.load_power_kw
     : Math.max(0, liveSolarKw + (liveBatState === "Discharging" ? liveBatKw : -liveBatKw) - liveGridKw);
 
-  await supabase.from("solis_telemetry_latest").upsert({
+  const latestRow = {
     station_id: p.id,
     station_name: p.name,
     location: p.location,
@@ -548,7 +622,9 @@ async function syncPlant(session: Session, p: (typeof PLANTS)[0], todayDateStr: 
     grid_power_kw: liveGridKw,
     load_power_kw: liveLoadKw,
     updated_at: new Date().toISOString(),
-  }, { onConflict: "station_id" }).throwOnError();
+  };
+  await supabase.from("solis_telemetry_latest").upsert(latestRow, { onConflict: "station_id" }).throwOnError();
+  recordWrite(metrics, "solis_telemetry_latest", "upsert", 1, latestRow);
 
   // 4. Today's Daily Energy
   let monthlyDays: any[] = [];
@@ -587,7 +663,7 @@ async function syncPlant(session: Session, p: (typeof PLANTS)[0], todayDateStr: 
   const mixGridSell = numOrNull(mix.gridSellDayEnergy ?? mix.gridSellEnergy);
   const todayGridSellKwh = rawGridSell ?? mixGridSell;
 
-  await supabase.from("solis_daily_energy").upsert({
+  const dailyRow = {
     station_id: p.id,
     energy_date: todayDateStr,
     solar_pv_kwh: todayYieldKwh,
@@ -601,7 +677,9 @@ async function syncPlant(session: Session, p: (typeof PLANTS)[0], todayDateStr: 
     peak_sun_hours: numOrNull(todayRecord?.fullHour ?? mix.fullHour),
     currency: String(todayRecord?.moneyStr || mix.money || "PKR"),
     updated_at: new Date().toISOString(),
-  }, { onConflict: "station_id,energy_date" }).throwOnError();
+  };
+  await supabase.from("solis_daily_energy").upsert(dailyRow, { onConflict: "station_id,energy_date" }).throwOnError();
+  recordWrite(metrics, "solis_daily_energy", "upsert", 1, dailyRow);
 
   // 5. Alarms & Alerts (Sync active alarms)
   try {
@@ -645,6 +723,7 @@ async function syncPlant(session: Session, p: (typeof PLANTS)[0], todayDateStr: 
       await supabase.from("solis_alarm_logs").upsert(alarmRows, {
         onConflict: "station_id,device_sn,alarm_code,alarm_begin_time",
       }).throwOnError();
+      recordWrite(metrics, "solis_alarm_logs", "upsert", alarmRows.length, alarmRows);
       if (newRows.length > 0 && PUSH_WEBHOOK_URL && PUSH_WEBHOOK_SECRET) {
         await fetch(PUSH_WEBHOOK_URL, {
           method: "POST",
@@ -671,6 +750,8 @@ serve(async (req: Request) => {
       headers: { "Content-Type": "application/json" },
     });
   }
+  const startedAt = new Date().toISOString();
+  const writeMetrics: WriteMetrics = {};
   try {
     const todayDateStr = getPktDateStr();
     const monthStr = getPktMonthStr();
@@ -699,8 +780,8 @@ serve(async (req: Request) => {
       for (let i = 0; i < account.plants.length; i += 2) {
         accountResults.push(...await Promise.all(account.plants.slice(i, i + 2).map(plant =>
           (async () => {
-            const bms = await syncBms(session, plant, todayDateStr, new Date().getMinutes() % 10 === 0);
-            const result = await syncPlant(session, plant, todayDateStr, monthStr).catch(error => ({
+            const bms = await syncBms(session, plant, todayDateStr, new Date().getMinutes() % 10 === 0, writeMetrics);
+            const result = await syncPlant(session, plant, todayDateStr, monthStr, writeMetrics).catch(error => ({
               plant: plant.name, ...failureFields(error),
             }));
             return { ...result, bmsPacks: bms.packs, bmsErrors: bms.errors,
@@ -730,8 +811,17 @@ serve(async (req: Request) => {
         inverterErrors: result.inverterErrors ?? 0,
       }];
     });
+    const finishedAt = new Date().toISOString();
+    const writes = summarizeWrites(writeMetrics);
+    console.info(JSON.stringify({
+      event: "sync-solis-write-metrics",
+      startedAt,
+      finishedAt,
+      success,
+      writes,
+    }));
     return new Response(
-      JSON.stringify({ success, status, timestamp: new Date().toISOString(), synced: results, warnings }),
+      JSON.stringify({ success, status, timestamp: finishedAt, synced: results, warnings, writes }),
       {
         status,
         headers: {
@@ -742,9 +832,20 @@ serve(async (req: Request) => {
     );
   } catch (err: any) {
     const status = err instanceof SolisApiError ? err.status : 500;
+    const finishedAt = new Date().toISOString();
+    const writes = summarizeWrites(writeMetrics);
+    console.error(JSON.stringify({
+      event: "sync-solis-write-metrics",
+      startedAt,
+      finishedAt,
+      success: false,
+      writes,
+    }));
     return new Response(JSON.stringify({
       success: false,
       status,
+      timestamp: finishedAt,
+      writes,
       error: err instanceof Error ? err.message : String(err),
       ...(err instanceof SolisApiError && err.upstreamCode ? {upstreamCode: err.upstreamCode} : {}),
     }), {
