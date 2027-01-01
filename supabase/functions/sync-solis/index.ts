@@ -470,19 +470,19 @@ async function syncBms(session: Session, plant: (typeof PLANTS)[0], date: string
         for (const field of thermalFields) delete values[field];
         const identity = { station_id: stationId, inverter_sn: sn, battery_sn: battery.batterySn, recorded_at: recordedAt };
         if (shouldWriteHistory) {
-          const row = { ...identity, ...values };
+          const telemetryRow = { ...identity, ...values };
           const { data: existing } = await supabase.from("solis_bms_telemetry_read")
             .select("id").match(identity).limit(1).throwOnError();
           if (!existing?.length) {
-            history.bms_telemetry.push(row);
+            history.bms_telemetry.push(telemetryRow);
           } else {
             const { data } = await supabase.from("solis_bms_telemetry").update(values)
               .match(identity).select("id").throwOnError();
             if (data?.length) {
               recordWrite(metrics, "solis_bms_telemetry", "update", data.length, values);
             } else {
-              await supabase.from("solis_bms_telemetry").insert(row).throwOnError();
-              recordWrite(metrics, "solis_bms_telemetry", "insert", 1, row);
+              await supabase.from("solis_bms_telemetry").insert(telemetryRow).throwOnError();
+              recordWrite(metrics, "solis_bms_telemetry", "insert", 1, telemetryRow);
             }
           }
 
