@@ -191,7 +191,7 @@ export async function getAuthorizedPlants(): Promise<PlantInfo[]> {
         SELECT station_id, curve_date, time_str,
                solar_power_kw, battery_power_kw, battery_state,
                battery_soc, grid_power_kw, load_power_kw
-        FROM solis_battery_power_curve
+        FROM solis_battery_power_curve_read
         WHERE station_id = plants.station_id
         ORDER BY curve_date DESC, time_str DESC
         LIMIT 1
@@ -370,7 +370,7 @@ export async function getPlantPowerCurve(
     let targetDate = dateStr;
     if (!targetDate) {
       const latestDateRes = await pool.query(
-        `SELECT MAX(curve_date)::text as latest_date FROM solis_battery_power_curve WHERE station_id = $1`,
+        `SELECT MAX(curve_date)::text as latest_date FROM solis_battery_power_curve_read WHERE station_id = $1`,
         [stationId]
       );
       targetDate = latestDateRes.rows[0]?.latest_date;
@@ -379,7 +379,7 @@ export async function getPlantPowerCurve(
     if (!targetDate) {
       // Check any station's latest date as fallback
       const fallbackDateRes = await pool.query(
-        `SELECT MAX(curve_date)::text as latest_date FROM solis_battery_power_curve`
+        `SELECT MAX(curve_date)::text as latest_date FROM solis_battery_power_curve_read`
       );
       targetDate = fallbackDateRes.rows[0]?.latest_date || new Date().toISOString().slice(0, 10);
     }
@@ -391,13 +391,13 @@ export async function getPlantPowerCurve(
               (to_jsonb(curve)->>'resolution_minutes')::int AS resolution_minutes,
               (to_jsonb(curve)->>'sample_count')::int AS sample_count,
               (SELECT NOT EXISTS (
-                 SELECT 1 FROM solis_battery_power_curve
+                 SELECT 1 FROM solis_battery_power_curve_read
                  WHERE station_id = $1 AND curve_date = $2 AND load_power_kw <> 0
                ) AND EXISTS (
-                 SELECT 1 FROM solis_battery_power_curve
+                 SELECT 1 FROM solis_battery_power_curve_read
                  WHERE station_id = $1 AND curve_date = $2 AND solar_power_kw > 0
                )) AS load_missing_for_day
-       FROM solis_battery_power_curve AS curve
+       FROM solis_battery_power_curve_read AS curve
        WHERE station_id = $1 AND curve_date = $2
          AND ($3::text IS NULL OR time_str >= $3)
        ORDER BY time_str ASC`,
@@ -1573,7 +1573,7 @@ export async function getPlantOverviewData(): Promise<SolisOverviewResponse> {
       CROSS JOIN LATERAL (
         SELECT station_id, curve_date::text AS curve_date_str, time_str,
                solar_power_kw, battery_power_kw, battery_state, battery_soc
-        FROM solis_battery_power_curve
+        FROM solis_battery_power_curve_read
         WHERE station_id = plants.station_id
         ORDER BY curve_date DESC, time_str DESC
         LIMIT 1

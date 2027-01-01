@@ -259,6 +259,11 @@ type WriteMetric = {
 };
 type WriteMetrics = Record<string, WriteMetric>;
 
+type HistoryBuffer = {
+  inverter_day_curve: Record<string, unknown>[];
+  battery_power_curve: Record<string, unknown>[];
+};
+
 function recordWrite(
   metrics: WriteMetrics,
   table: string,
@@ -355,7 +360,7 @@ async function saveInverterSnapshot(plant: (typeof PLANTS)[0], sn: string, at: s
   }
 }
 
-async function saveInverterCurve(session: Session, sn: string, date: string, shouldWriteHistory: boolean, metrics: WriteMetrics) {
+async function saveInverterCurve(session: Session, sn: string, date: string, shouldWriteHistory: boolean, metrics: WriteMetrics, history: HistoryBuffer) {
   const result = await postRequest(session, "/api/chart/inverter/day", {
     id: inverterIds[sn], sn, time: date, timeZone: 5,
   });
@@ -384,22 +389,18 @@ async function saveInverterCurve(session: Session, sn: string, date: string, sho
   const rows = [...points.values()];
   if (!shouldWriteHistory) return 0;
   const { data: existingRows } = await supabase
-    .from("solis_inverter_day_curve")
+    .from("solis_inverter_day_curve_read")
     .select("time_str")
     .eq("inverter_sn", sn)
     .eq("curve_date", date)
     .throwOnError();
   const existingTimes = new Set((existingRows ?? []).map((r) => r.time_str));
   const newRows = rows.filter((row) => !existingTimes.has(row.time_str));
-  for (let i = 0; i < newRows.length; i += 100) {
-    const batch = newRows.slice(i, i + 100);
-    await supabase.from("solis_inverter_day_curve").insert(batch).throwOnError();
-    recordWrite(metrics, "solis_inverter_day_curve", "insert", batch.length, batch);
-  }
+  history.inverter_day_curve.push(...newRows);
   return newRows.length;
 }
 
-async function syncBms(session: Session, plant: (typeof PLANTS)[0], date: string, shouldWriteHistory: boolean, metrics: WriteMetrics) {
+async function syncBms(session: Session, plant: (typeof PLANTS)[0], date: string, shouldWriteHistory: boolean, metrics: WriteMetrics, history: HistoryBuffer) {
   const stationId = plant.id;
   let packs = 0;
   let errors = 0;
@@ -408,7 +409,7 @@ async function syncBms(session: Session, plant: (typeof PLANTS)[0], date: string
   let inverterErrors = 0;
   for (const sn of inverterSerials[stationId] ?? []) {
     try {
-      inverterPoints += await saveInverterCurve(session, sn, date, shouldWriteHistory, metrics);
+      inverterPoints += await saveInverterCurve(session, sn, date, shouldWriteHistory, metrics, history);
     } catch {
       inverterErrors++;
     }
@@ -492,7 +493,7 @@ async function syncBms(session: Session, plant: (typeof PLANTS)[0], date: string
   return { packs, errors, inverterSnapshots, inverterPoints, inverterErrors };
 }
 
-async function syncPlant(session: Session, p: (typeof PLANTS)[0], todayDateStr: string, monthStr: string, metrics: WriteMetrics) {
+async function syncPlant(session: Session, p: (typeof PLANTS)[0], todayDateStr: string, monthStr: string, metrics: WriteMetrics, history: HistoryBuffer) {
   const shouldWriteHistory = true;
   // 1. Live detailMix
   const fetchStation = () => postRequest(session, "/api/station/detailMix", {
@@ -567,19 +568,14 @@ async function syncPlant(session: Session, p: (typeof PLANTS)[0], todayDateStr: 
   if (curveRows.length > 0) {
     if (shouldWriteHistory) {
     const { data: existingRows } = await supabase
-      .from("solis_battery_power_curve")
+      .from("solis_battery_power_curve_read")
       .select("time_str")
       .eq("station_id", p.id)
       .eq("curve_date", todayDateStr)
       .throwOnError();
     const existingTimes = new Set((existingRows ?? []).map((r) => r.time_str));
     const newCurveRows = curveRows.filter((row) => !existingTimes.has(row.time_str));
-    const chunkSize = 100;
-    for (let i = 0; i < newCurveRows.length; i += chunkSize) {
-      const batch = newCurveRows.slice(i, i + chunkSize);
-      await supabase.from("solis_battery_power_curve").insert(batch).throwOnError();
-      recordWrite(metrics, "solis_battery_power_curve", "insert", batch.length, batch);
-    }
+    history.battery_power_curve.push(...newCurveRows);
     }
   }
 
@@ -752,6 +748,7 @@ serve(async (req: Request) => {
   }
   const startedAt = new Date().toISOString();
   const writeMetrics: WriteMetrics = {};
+  const history: HistoryBuffer = { inverter_day_curve: [], battery_power_curve: [] };
   try {
     const todayDateStr = getPktDateStr();
     const monthStr = getPktMonthStr();
@@ -780,8 +777,8 @@ serve(async (req: Request) => {
       for (let i = 0; i < account.plants.length; i += 2) {
         accountResults.push(...await Promise.all(account.plants.slice(i, i + 2).map(plant =>
           (async () => {
-            const bms = await syncBms(session, plant, todayDateStr, new Date().getMinutes() % 10 === 0, writeMetrics);
-            const result = await syncPlant(session, plant, todayDateStr, monthStr, writeMetrics).catch(error => ({
+            const bms = await syncBms(session, plant, todayDateStr, new Date().getMinutes() % 10 === 0, writeMetrics, history);
+            const result = await syncPlant(session, plant, todayDateStr, monthStr, writeMetrics, history).catch(error => ({
               plant: plant.name, ...failureFields(error),
             }));
             return { ...result, bmsPacks: bms.packs, bmsErrors: bms.errors,
@@ -791,6 +788,22 @@ serve(async (req: Request) => {
       }
       return accountResults;
     }))).flat();
+
+    const historyRows = history.inverter_day_curve.length + history.battery_power_curve.length;
+    if (historyRows > 0) {
+      const payload = Object.fromEntries(
+        Object.entries(history).filter(([, rows]) => rows.length > 0),
+      );
+      const archiveRow = {
+        chunk_date: todayDateStr,
+        record_count: historyRows,
+        station_ids: [...new Set(history.battery_power_curve.map((row) => String(row.station_id)))],
+        inverter_sns: [...new Set(history.inverter_day_curve.map((row) => String(row.inverter_sn)))],
+        payload,
+      };
+      await supabase.from("solis_history_chunks").insert(archiveRow).throwOnError();
+      recordWrite(writeMetrics, "solis_history_chunks", "insert", 1, archiveRow);
+    }
 
     // Plant telemetry is the primary sync. BMS/inverter enrichment can be
     // unavailable for a device without making the whole collector fail.

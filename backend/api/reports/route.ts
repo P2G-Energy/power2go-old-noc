@@ -131,7 +131,7 @@ export async function GET(request: NextRequest) {
                 ROUND(AVG(COALESCE(solar_power_kw, 0)), 1) as solar_kw,
                 ROUND(AVG(COALESCE(load_power_kw, 0)), 1) as load_kw,
                 ROUND(AVG(COALESCE(grid_power_kw, 0)), 1) as grid_kw
-              FROM solis_battery_power_curve
+              FROM solis_battery_power_curve_read
               WHERE curve_date = $1::date ${stationId && stationId !== "All" ? `AND station_id = '${stationId}'` : ""}
               GROUP BY time_label
               ORDER BY time_label
@@ -228,7 +228,7 @@ export async function GET(request: NextRequest) {
                     SUBSTRING(time_str FROM 1 FOR 5) as time_label,
                     ROUND(AVG(COALESCE(pac_kw, 0)), 1) as ac_power_kw,
                     ROUND(AVG(COALESCE(inverter_temp_c, 35)), 1) as temp_c
-                  FROM solis_inverter_day_curve
+                  FROM solis_inverter_day_curve_read
                   WHERE inverter_sn = $1
                     AND curve_date = $2::date
                   GROUP BY time_label
@@ -247,7 +247,7 @@ export async function GET(request: NextRequest) {
                       SUBSTRING(time_str FROM 1 FOR 5) as time_label,
                       ROUND(AVG(COALESCE(pac_kw, 0)), 1) as ac_power_kw,
                       ROUND(AVG(COALESCE(inverter_temp_c, 35)), 1) as temp_c
-                    FROM solis_inverter_day_curve
+                    FROM solis_inverter_day_curve_read
                     WHERE inverter_sn = $1
                       AND curve_date = $2::date
                     GROUP BY time_label
@@ -261,7 +261,7 @@ export async function GET(request: NextRequest) {
                   SUBSTRING(time_str FROM 1 FOR 5) as time_label,
                   ROUND(AVG(COALESCE(solar_power_kw, 0)), 1) as ac_power_kw,
                   ROUND(AVG(COALESCE(solar_power_kw * 0.4 + 25, 35)), 1) as temp_c
-                FROM solis_battery_power_curve
+                FROM solis_battery_power_curve_read
                 WHERE curve_date = $1::date AND ($2 = '' OR station_id = $2)
                 GROUP BY time_label
                 ORDER BY time_label
@@ -281,7 +281,7 @@ export async function GET(request: NextRequest) {
           SELECT l.station_name, l.installed_capacity_kw::text AS rated_kw,
             (SELECT SUM(solar_pv_kwh) FROM solis_daily_energy
               WHERE station_id = l.station_id AND energy_date BETWEEN $1::date AND $2::date) AS yield_kwh,
-            (SELECT AVG(inverter_temp_c) FROM solis_inverter_day_curve
+            (SELECT AVG(inverter_temp_c) FROM solis_inverter_day_curve_read
               WHERE inverter_sn = '1053050256160016' AND curve_date BETWEEN $1::date AND $2::date) AS temperature_c
           FROM solis_telemetry_latest l WHERE l.station_id = '1298491919450021639'
         `, [fromDate, toDate]) : Promise.resolve({rows: []})
@@ -459,7 +459,7 @@ export async function GET(request: NextRequest) {
                 inverter_sn,
                 AVG(battery_power_kw) AS kw,
                 AVG(battery_soc) AS soc
-              FROM solis_inverter_day_curve
+              FROM solis_inverter_day_curve_read
               WHERE curve_date = $1::date AND curve_date + time_str::time <= now() AT TIME ZONE 'Asia/Karachi'
               GROUP BY slot, inverter_sn
             ), totals AS (

@@ -6,7 +6,7 @@ const fiveMinuteSlot = (timestamp: string) =>
 export const inverterDirections = (endDate: "$1" | "$2") => `inverter_directions AS (
   SELECT i.inverter_sn, i.curve_date, ${fiveMinuteSlot("i.curve_date + i.time_str::time")} AS direction_slot,
          AVG(i.battery_power_kw) AS kw
-  FROM solis_inverter_day_curve i
+  FROM solis_inverter_day_curve_read i
   WHERE i.curve_date BETWEEN $1::date AND ${endDate}::date
   GROUP BY i.inverter_sn, i.curve_date, direction_slot
 )`;

@@ -24,7 +24,7 @@ export async function GET(request: NextRequest) {
     const curveRes = await pool
       .query(
         `SELECT curve_date::text AS curve_date_str, time_str, solar_power_kw, battery_power_kw, grid_power_kw, load_power_kw, battery_soc, battery_state
-         FROM solis_battery_power_curve
+         FROM solis_battery_power_curve_read
          WHERE station_id = $1
            AND curve_date = (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Karachi')::date
          ORDER BY time_str DESC

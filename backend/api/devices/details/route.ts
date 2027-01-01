@@ -125,7 +125,7 @@ export async function GET(request: NextRequest) {
           avg(inverter_temp_c)::float AS inverter_temp_c,
           avg(battery_power_kw)::float AS battery_power_kw,
           avg(battery_soc)::float AS battery_soc
-        FROM solis_inverter_day_curve
+        FROM solis_inverter_day_curve_read
         WHERE inverter_sn = $1 AND curve_date = $2::date
           AND ($4::boolean OR EXISTS (
             SELECT 1 FROM ${bmsReadSource} AS solis_bms_telemetry

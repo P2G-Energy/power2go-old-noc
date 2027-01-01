@@ -16,7 +16,7 @@ export async function GET(req: Request) {
       WHERE status IN ('OPEN', 'ACKNOWLEDGED')
         AND station_id NOT IN (
           SELECT DISTINCT station_id
-          FROM solis_battery_power_curve
+          FROM solis_battery_power_curve_read
           WHERE (curve_date + time_str::time) >= (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Karachi') - INTERVAL '24 hours'
         )
     `).catch(() => null);

@@ -42,7 +42,7 @@ async function readInverterCurves(
     const { rows } = await pool.query(
       `SELECT inverter_sn, curve_date::text AS day, time_str,
               ${phase ? "u_ac1, u_ac2, u_ac3, i_ac1, i_ac2, i_ac3" : "bypass_load_kw"}
-       FROM solis_inverter_day_curve
+       FROM solis_inverter_day_curve_read
        WHERE inverter_sn = ANY($1::text[]) AND curve_date BETWEEN $2::date AND $3::date
          AND ${phase ? "(u_ac1 IS NOT NULL OR i_ac1 IS NOT NULL)" : "bypass_load_kw IS NOT NULL"}
        ORDER BY inverter_sn, curve_date, time_str`,
@@ -475,7 +475,7 @@ export async function GET(request: NextRequest) {
       ` : `
         SELECT curve_date + time_str::time AS local_time, inverter_sn,
                inverter_temp_c AS low, inverter_temp_c AS typical, inverter_temp_c AS high
-        FROM solis_inverter_day_curve
+        FROM solis_inverter_day_curve_read
         WHERE curve_date BETWEEN $1::date AND $2::date AND inverter_temp_c IS NOT NULL
       `;
       const args = [dateFrom, dateTo, inverterScope, ...(cell ? [batterySn] : [])];
