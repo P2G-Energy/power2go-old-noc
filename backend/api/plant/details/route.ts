@@ -265,7 +265,7 @@ export async function GET(request: NextRequest) {
       mobileView && stationId !== MENU_KARACHI_INVENTORY.stationId
         ? pool.query<{battery_sn: string; inverter_sn: string}>(`
             SELECT DISTINCT ON (battery_sn) battery_sn, inverter_sn
-            FROM solis_bms_telemetry
+            FROM solis_bms_telemetry_read
             WHERE station_id = $1 AND battery_sn IS NOT NULL
               AND battery_sn NOT LIKE '%-INV-BAT'
             ORDER BY battery_sn, recorded_at DESC

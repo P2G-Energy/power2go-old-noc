@@ -16,7 +16,7 @@ export async function GET(request: NextRequest) {
 
     if (batterySn && batterySn !== "All") {
       const bmsInfo = await pool.query(`
-        SELECT inverter_sn, station_id FROM solis_bms_telemetry WHERE battery_sn = $1 LIMIT 1
+        SELECT inverter_sn, station_id FROM solis_bms_telemetry_read WHERE battery_sn = $1 LIMIT 1
       `, [batterySn]);
       if (bmsInfo.rows[0]?.inverter_sn) invSn = bmsInfo.rows[0].inverter_sn;
       if (bmsInfo.rows[0]?.station_id) stId = bmsInfo.rows[0].station_id;

@@ -19,7 +19,7 @@ export async function GET(request: NextRequest) {
                solar_yield_today_kwh::float AS "dailyYieldKwh",
                solar_yield_total_mwh::float AS "totalYieldMwh",
                installed_capacity_kw AS "ratedPowerKw"
-        FROM solis_telemetry
+        FROM solis_telemetry_read
         WHERE inverter_sn = ANY($1::text[])
         ORDER BY inverter_sn, recorded_at DESC
         )
@@ -37,7 +37,7 @@ export async function GET(request: NextRequest) {
                battery_voltage::float AS "voltageV", max_temp_c::float AS "maxCellTempC",
                min_temp_c::float AS "minCellTempC",
                soc_percent::float AS "socPercent", recorded_at AS "recordedAt"
-        FROM ${bmsReadSource} AS solis_bms_telemetry
+        FROM ${bmsReadSource} AS solis_bms_telemetry_read
         WHERE battery_sn = ANY($1::text[])
         ORDER BY battery_sn, recorded_at DESC
       `, [serials]),

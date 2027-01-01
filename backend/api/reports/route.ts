@@ -193,7 +193,7 @@ export async function GET(request: NextRequest) {
       // Find station_id for this inverter if deviceSn given
       let curveStationId = scopedStationId;
       if (inverter && !curveStationId) {
-        const stRes = await pool.query(`SELECT station_id FROM solis_telemetry WHERE inverter_sn = $1 LIMIT 1`, [deviceSn]);
+        const stRes = await pool.query(`SELECT station_id FROM solis_telemetry_read WHERE inverter_sn = $1 LIMIT 1`, [deviceSn]);
         if (stRes.rows[0]?.station_id) {
           curveStationId = stRes.rows[0].station_id;
         }
@@ -212,7 +212,7 @@ export async function GET(request: NextRequest) {
             ROUND(COALESCE(AVG(t.pv2_voltage), 635), 1) as pv2_voltage,
             ROUND(COALESCE(AVG(t.inverter_temp_c), 36.5), 1) as temp_c,
             COALESCE(MAX(t.inverter_state), 'Normal') as inverter_state
-          FROM solis_telemetry t
+          FROM solis_telemetry_read t
           LEFT JOIN solis_telemetry_latest l ON l.station_id = t.station_id
           WHERE ($1 = '' OR t.inverter_sn = $1) AND ($2 = '' OR t.station_id = $2)
           GROUP BY t.inverter_sn, t.station_id
@@ -344,7 +344,7 @@ export async function GET(request: NextRequest) {
       let specificStationId = "";
       if (deviceSn && deviceSn !== "All") {
         const stRes = await pool.query(
-          `SELECT station_id FROM ${bmsReadSource} AS solis_bms_telemetry WHERE battery_sn = $1 LIMIT 1`,
+          `SELECT station_id FROM ${bmsReadSource} AS solis_bms_telemetry_read WHERE battery_sn = $1 LIMIT 1`,
           [deviceSn]
         );
         specificStationId = stRes.rows[0]?.station_id || "";
@@ -425,7 +425,7 @@ export async function GET(request: NextRequest) {
         curvePromise = pool.query(`
           WITH ${inverterDirections("$1")}, packs AS (
             SELECT DISTINCT ON (battery_sn) battery_sn, inverter_sn, station_id
-            FROM ${bmsReadSource} AS solis_bms_telemetry
+            FROM ${bmsReadSource} AS solis_bms_telemetry_read
             WHERE ($2::text = '' OR battery_sn = $2) AND battery_sn NOT LIKE '%-INV-BAT'
             ORDER BY battery_sn, recorded_at DESC
           ), scoped AS (
@@ -436,7 +436,7 @@ export async function GET(request: NextRequest) {
             SELECT s.battery_sn, s.inverter_sn,
                    FLOOR(EXTRACT(EPOCH FROM (b.recorded_at AT TIME ZONE 'Asia/Karachi')::time) / ($5::int * 60))::int AS slot,
                    ROUND(AVG(${packPower})::numeric, 1) AS power_kw, ROUND(AVG(b.soc_percent)::numeric) AS soc_pct
-            FROM scoped s JOIN solis_bms_telemetry b USING (battery_sn, inverter_sn, station_id)
+            FROM scoped s JOIN solis_bms_telemetry_read b USING (battery_sn, inverter_sn, station_id)
             ${directionJoin}
             WHERE b.recorded_at >= ($1::date::timestamp AT TIME ZONE 'Asia/Karachi')
               AND b.recorded_at < (($1::date + 1)::timestamp AT TIME ZONE 'Asia/Karachi')

@@ -33,7 +33,7 @@ export async function GET(request: NextRequest) {
                                                                       AS records_today,
         MIN(recorded_at)                                              AS earliest_ever,
         COUNT(*)                                                      AS total_records
-      FROM solis_bms_telemetry
+      FROM solis_bms_telemetry_read
       ${stationFilter}
       GROUP BY station_id, inverter_sn
       ORDER BY last_collected_at DESC NULLS LAST`,

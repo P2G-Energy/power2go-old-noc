@@ -263,6 +263,8 @@ type HistoryBuffer = {
   inverter_day_curve: Record<string, unknown>[];
   battery_power_curve: Record<string, unknown>[];
   bms_cell_temperature_10m: Record<string, unknown>[];
+  solis_telemetry: Record<string, unknown>[];
+  bms_telemetry: Record<string, unknown>[];
 };
 
 function recordWrite(
@@ -323,7 +325,7 @@ const inverterIds: Record<string, string> = {
   "1053050256160016": "1308675217950224152"
 };
 
-async function saveInverterSnapshot(plant: (typeof PLANTS)[0], sn: string, at: string, d: Record<string, unknown>, metrics: WriteMetrics) {
+async function saveInverterSnapshot(plant: (typeof PLANTS)[0], sn: string, at: string, d: Record<string, unknown>, metrics: WriteMetrics, history: HistoryBuffer) {
   const strings = Object.fromEntries([1, 2, 3, 4].flatMap(i => [
     [`pv${i}_voltage`, numOrNull(d[`uPv${i}`])],
     [`pv${i}_current`, numOrNull(d[`iPv${i}`])],
@@ -351,11 +353,17 @@ async function saveInverterSnapshot(plant: (typeof PLANTS)[0], sn: string, at: s
     inverter_alarm_state: d.alarmState == null ? null : String(d.alarmState),
 
   }).filter(([, value]) => value != null && value !== ""));
+  const row = { ...identity, ...values };
+  const { data: existing } = await supabase.from("solis_telemetry_read")
+    .select("id").match(identity).limit(1).throwOnError();
+  if (!existing?.length) {
+    history.solis_telemetry.push(row);
+    return;
+  }
   const { data } = await supabase.from("solis_telemetry").update(values).match(identity).select("id").throwOnError();
   if (data?.length) {
     recordWrite(metrics, "solis_telemetry", "update", data.length, values);
   } else {
-    const row = { ...identity, ...values };
     await supabase.from("solis_telemetry").insert(row).throwOnError();
     recordWrite(metrics, "solis_telemetry", "insert", 1, row);
   }
@@ -425,7 +433,7 @@ async function syncBms(session: Session, plant: (typeof PLANTS)[0], date: string
       const recordedAt = new Date(timestamp < 1e12 ? timestamp * 1000 : timestamp).toISOString();
       if (shouldWriteHistory) {
         try {
-          await saveInverterSnapshot(plant, sn, recordedAt, detail, metrics);
+          await saveInverterSnapshot(plant, sn, recordedAt, detail, metrics, history);
           inverterSnapshots++;
         } catch (error) {
           inverterErrors++;
@@ -462,14 +470,20 @@ async function syncBms(session: Session, plant: (typeof PLANTS)[0], date: string
         for (const field of thermalFields) delete values[field];
         const identity = { station_id: stationId, inverter_sn: sn, battery_sn: battery.batterySn, recorded_at: recordedAt };
         if (shouldWriteHistory) {
-          const { data } = await supabase.from("solis_bms_telemetry").update(values)
-            .match(identity).select("id").throwOnError();
-          if (data?.length) {
-            recordWrite(metrics, "solis_bms_telemetry", "update", data.length, values);
+          const row = { ...identity, ...values };
+          const { data: existing } = await supabase.from("solis_bms_telemetry_read")
+            .select("id").match(identity).limit(1).throwOnError();
+          if (!existing?.length) {
+            history.bms_telemetry.push(row);
           } else {
-            const row = { ...identity, ...values };
-            await supabase.from("solis_bms_telemetry").insert(row).throwOnError();
-            recordWrite(metrics, "solis_bms_telemetry", "insert", 1, row);
+            const { data } = await supabase.from("solis_bms_telemetry").update(values)
+              .match(identity).select("id").throwOnError();
+            if (data?.length) {
+              recordWrite(metrics, "solis_bms_telemetry", "update", data.length, values);
+            } else {
+              await supabase.from("solis_bms_telemetry").insert(row).throwOnError();
+              recordWrite(metrics, "solis_bms_telemetry", "insert", 1, row);
+            }
           }
 
           const bucketMs = Math.floor(Date.parse(recordedAt) / 600000) * 600000;
@@ -764,6 +778,8 @@ serve(async (req: Request) => {
     inverter_day_curve: [],
     battery_power_curve: [],
     bms_cell_temperature_10m: [],
+    solis_telemetry: [],
+    bms_telemetry: [],
   };
   try {
     const todayDateStr = getPktDateStr();
@@ -805,7 +821,7 @@ serve(async (req: Request) => {
       return accountResults;
     }))).flat();
 
-    const historyRows = history.inverter_day_curve.length + history.battery_power_curve.length + history.bms_cell_temperature_10m.length;
+    const historyRows = history.inverter_day_curve.length + history.battery_power_curve.length + history.bms_cell_temperature_10m.length + history.solis_telemetry.length + history.bms_telemetry.length;
     if (historyRows > 0) {
       const payload = Object.fromEntries(
         Object.entries(history).filter(([, rows]) => rows.length > 0),
@@ -816,10 +832,14 @@ serve(async (req: Request) => {
         station_ids: [...new Set([
           ...history.battery_power_curve.map((row) => String(row.station_id)),
           ...history.bms_cell_temperature_10m.map((row) => String(row.station_id)),
+          ...history.solis_telemetry.map((row) => String(row.station_id)),
+          ...history.bms_telemetry.map((row) => String(row.station_id)),
         ])],
         inverter_sns: [...new Set([
           ...history.inverter_day_curve.map((row) => String(row.inverter_sn)),
           ...history.bms_cell_temperature_10m.map((row) => String(row.inverter_sn)),
+          ...history.solis_telemetry.flatMap((row) => row.inverter_sn == null ? [] : [String(row.inverter_sn)]),
+          ...history.bms_telemetry.map((row) => String(row.inverter_sn)),
         ])],
         payload,
       };

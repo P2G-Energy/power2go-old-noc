@@ -152,7 +152,7 @@ export async function GET(req: NextRequest) {
       FROM solis_bms_cell_temperature_10m_read s
       LEFT JOIN LATERAL (
         SELECT soc_percent, soh_percent
-        FROM solis_bms_telemetry b0
+        FROM solis_bms_telemetry_read b0
         WHERE b0.battery_sn = s.battery_sn AND b0.recorded_at <= s.recorded_at
         ORDER BY b0.recorded_at DESC LIMIT 1
       ) b ON true
@@ -517,7 +517,7 @@ export async function GET(req: NextRequest) {
       FROM solis_bms_cell_temperature_10m_read s
       LEFT JOIN LATERAL (
         SELECT soc_percent, soh_percent
-        FROM solis_bms_telemetry b0
+        FROM solis_bms_telemetry_read b0
         WHERE b0.battery_sn = s.battery_sn AND b0.recorded_at <= s.recorded_at
         ORDER BY b0.recorded_at DESC LIMIT 1
       ) b ON true

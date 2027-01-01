@@ -180,7 +180,7 @@ export async function GET(request: NextRequest) {
            SELECT date_bin(interval '5 minutes', b.recorded_at AT TIME ZONE 'Asia/Karachi',
                            timestamp '2000-01-01') AS slot,
                   AVG(b.soc_percent) AS soc, AVG(${packPower}) AS kw
-           FROM solis_bms_telemetry b
+           FROM solis_bms_telemetry_read b
            ${directionJoin}
            WHERE b.recorded_at >= ($1::date::timestamp AT TIME ZONE 'Asia/Karachi')
              AND b.recorded_at < (($2::date + 1)::timestamp AT TIME ZONE 'Asia/Karachi')

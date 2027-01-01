@@ -422,7 +422,7 @@ export async function getPlantPowerCurve(
         const rawLoadRes = await pool.query(`
           SELECT FLOOR(EXTRACT(EPOCH FROM ((recorded_at AT TIME ZONE 'Asia/Karachi')::time)) / 300)::int AS slot,
                  AVG(load_power_kw)::float AS load_kw
-          FROM solis_telemetry
+          FROM solis_telemetry_read
           WHERE station_id = $1
             AND recorded_at >= ($2::date::timestamp AT TIME ZONE 'Asia/Karachi')
             AND recorded_at < (($2::date + 1)::timestamp AT TIME ZONE 'Asia/Karachi')
@@ -829,7 +829,7 @@ export async function getBmsTelemetry(
   inverterSn?: string
 ): Promise<BmsTelemetry | null> {
   try {
-    let query = `SELECT * FROM ${bmsReadSource} AS solis_bms_telemetry WHERE station_id = $1`;
+    let query = `SELECT * FROM ${bmsReadSource} AS solis_bms_telemetry_read WHERE station_id = $1`;
     const params: any[] = [stationId];
 
     if (inverterSn) {
@@ -911,7 +911,7 @@ export async function getInverterTelemetries(
               grid_frequency_hz, grid_power_factor, grid_reactive_power_kvar, grid_apparent_power_kva,
               solar_power_kw, grid_power_kw, load_power_kw, battery_power_kw, battery_soc,
               data_timestamp, recorded_at
-       FROM solis_telemetry
+       FROM solis_telemetry_read
        WHERE station_id = $1 AND inverter_sn IS NOT NULL
        ORDER BY inverter_sn, recorded_at DESC`,
       [stationId]

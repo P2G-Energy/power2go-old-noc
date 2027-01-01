@@ -4,7 +4,7 @@ import { pool } from "@backend/lib/db";
 
 const sources = {
   battery: {
-    table: `${bmsReadSource} AS solis_bms_telemetry`,
+    table: `${bmsReadSource} AS solis_bms_telemetry_read`,
     serial: "battery_sn",
     fields: ["soc_percent", "soh_percent", "battery_voltage", "battery_current",
       "bms_state", "bms_alarm", "loop_cycles",
@@ -18,7 +18,7 @@ const sources = {
     specs: ["battery_type", "inverter_sn"],
   },
   inverter: {
-    table: "solis_telemetry",
+    table: "solis_telemetry_read",
     serial: "inverter_sn",
     fields: ["solar_power_kw", "inverter_pac_output_kw", "inverter_temp_c", "grid_frequency_hz",
       "inverter_dc_bus_voltage", "grid_power_factor", "solar_yield_today_kwh", "solar_yield_total_mwh",
@@ -128,7 +128,7 @@ export async function GET(request: NextRequest) {
         FROM solis_inverter_day_curve_read
         WHERE inverter_sn = $1 AND curve_date = $2::date
           AND ($4::boolean OR EXISTS (
-            SELECT 1 FROM ${bmsReadSource} AS solis_bms_telemetry
+            SELECT 1 FROM ${bmsReadSource} AS solis_bms_telemetry_read
             WHERE station_id = $3 AND inverter_sn = $1
           ))
           AND time_str ~ '^([01][0-9]|2[0-3]):[0-5][0-9](:[0-5][0-9])?$'
